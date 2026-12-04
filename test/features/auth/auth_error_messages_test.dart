@@ -49,6 +49,17 @@ void main() {
       expect(pesan, AuthFailure.developerConfiguration.message);
     });
 
+    test('DEVELOPER_ERROR pada unknownError tetap dikenali sebagai SHA-1', () {
+      final pesan = pesanKegagalanAuth(
+        const GoogleSignInException(
+          code: GoogleSignInExceptionCode.unknownError,
+          description: 'ApiException: 10: DEVELOPER_ERROR',
+        ),
+      );
+
+      expect(pesan, AuthFailure.developerConfiguration.message);
+    });
+
     test('Firebase operation-not-allowed dianggap salah konfigurasi', () {
       final pesan = pesanKegagalanAuth(
         _UjiFirebaseAuthException('operation-not-allowed'),

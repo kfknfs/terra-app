@@ -2,10 +2,10 @@ import 'package:flutter/material.dart';
 
 import 'terra_palette.dart';
 
-/// Tema dasar Fase 0.
+/// Tema aplikasi TERRA untuk mode terang dan gelap.
 ///
-/// Tipografi masih memakai bawaan platform dan belum final sampai frame Figma
-/// tersedia. Warna mengikuti token Tech Spec.
+/// Tipografi memakai bawaan platform karena berkas font Figma belum tersedia.
+/// Warna mengikuti token di [TerraPalette].
 abstract final class AppTheme {
   static ThemeData get dark => _build(TerraPalette.dark);
 

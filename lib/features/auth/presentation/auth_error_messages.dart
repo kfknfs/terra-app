@@ -19,6 +19,11 @@ String pesanKegagalanAuth(Object error) {
       case GoogleSignInExceptionCode.clientConfigurationError:
       case GoogleSignInExceptionCode.providerConfigurationError:
         return AuthFailure.developerConfiguration.message;
+      case GoogleSignInExceptionCode.unknownError:
+        if (_menyiratkanMasalahKonfigurasi(error.description)) {
+          return AuthFailure.developerConfiguration.message;
+        }
+        return AuthFailure.generic.message;
       default:
         return AuthFailure.generic.message;
     }
@@ -42,4 +47,18 @@ String pesanKegagalanAuth(Object error) {
   }
 
   return AuthFailure.generic.message;
+}
+
+/// Beberapa perangkat mengembalikan DEVELOPER_ERROR sebagai `unknownError`.
+/// Deskripsi hanya dipakai untuk klasifikasi, tidak pernah ditampilkan.
+bool _menyiratkanMasalahKonfigurasi(String? deskripsi) {
+  if (deskripsi == null) {
+    return false;
+  }
+
+  final teks = deskripsi.toLowerCase();
+  return teks.contains('developer_error') ||
+      teks.contains('api exception: 10') ||
+      teks.contains('sha-1') ||
+      teks.contains('serverclientid');
 }

@@ -37,6 +37,7 @@ void main() {
     await tester.pumpAndSettle();
 
     await tester.ensureVisible(find.text('Masuk dengan Google'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Masuk dengan Google'));
     await tester.pumpAndSettle();
 

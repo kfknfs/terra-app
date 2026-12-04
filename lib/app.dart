@@ -1,25 +1,28 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/theme/app_theme.dart';
 import 'core/theme/terra_palette.dart';
+import 'core/theme/theme_mode_provider.dart';
 import 'features/auth/presentation/auth_gate.dart';
 
-class TerraApp extends StatelessWidget {
+class TerraApp extends ConsumerWidget {
   const TerraApp({super.key, this.startupError});
 
   /// Kesalahan inisialisasi Firebase, jika ada.
   final Object? startupError;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final startupError = this.startupError;
+    final themeMode = ref.watch(themeModeProvider);
 
     return MaterialApp(
       title: 'TERRA',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       darkTheme: AppTheme.dark,
-      themeMode: ThemeMode.system,
+      themeMode: themeMode,
       home: startupError == null
           ? const AuthGate()
           : _StartupErrorScreen(error: startupError),
