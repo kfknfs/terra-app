@@ -76,6 +76,15 @@ class ThemeModeController extends Notifier<ThemeMode> {
   @override
   ThemeMode build() => ref.read(themeModeStorageProvider).read();
 
+  /// Menyimpan dan mengaktifkan [ThemeMode] tertentu (`light`, `dark`, `system`).
+  Future<void> setMode(ThemeMode mode) async {
+    if (state == mode) {
+      return;
+    }
+    state = mode;
+    await ref.read(themeModeStorageProvider).write(mode);
+  }
+
   /// Berpindah ke tema kebalikan dari yang sedang tampil.
   ///
   /// Saat mode mengikuti sistem, acuannya adalah brightness perangkat agar

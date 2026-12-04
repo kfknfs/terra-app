@@ -32,6 +32,26 @@ void main() {
     expect(storage.read(), ThemeMode.dark);
   });
 
+  test('setMode mengubah dan menyimpan pilihan terang, gelap, dan sistem', () async {
+    final storage = InMemoryThemeModeStorage(ThemeMode.system);
+    final container = ProviderContainer(
+      overrides: [themeModeStorageProvider.overrideWithValue(storage)],
+    );
+    addTearDown(container.dispose);
+
+    await container.read(themeModeProvider.notifier).setMode(ThemeMode.dark);
+    expect(container.read(themeModeProvider), ThemeMode.dark);
+    expect(storage.read(), ThemeMode.dark);
+
+    await container.read(themeModeProvider.notifier).setMode(ThemeMode.light);
+    expect(container.read(themeModeProvider), ThemeMode.light);
+    expect(storage.read(), ThemeMode.light);
+
+    await container.read(themeModeProvider.notifier).setMode(ThemeMode.system);
+    expect(container.read(themeModeProvider), ThemeMode.system);
+    expect(storage.read(), ThemeMode.system);
+  });
+
   test('pilihan tersimpan dipakai lagi oleh container baru', () {
     final storage = InMemoryThemeModeStorage(ThemeMode.light);
     final container = ProviderContainer(

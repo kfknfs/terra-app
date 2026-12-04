@@ -97,18 +97,24 @@ void main() {
     expect(find.text('0,02 g'), findsOneWidget);
     expect(find.text('14:32:07'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Waspada'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Waspada'));
     await tester.pumpAndSettle();
     expect(find.text('LED Kuning'), findsOneWidget);
     expect(find.text('Buzzer: Aktif'), findsOneWidget);
     expect(find.text('21,7°'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Bahaya'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Bahaya'));
     await tester.pumpAndSettle();
     expect(find.text('LED Merah'), findsOneWidget);
     expect(find.text('83,1%'), findsOneWidget);
     expect(find.text('2,34 g'), findsOneWidget);
 
+    await tester.ensureVisible(find.text('Menunggu'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Menunggu'));
     await tester.pumpAndSettle();
     expect(find.text('MENUNGGU DATA'), findsOneWidget);
@@ -165,14 +171,19 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('Ganti ke tema gelap'));
-    await tester.pumpAndSettle();
-    expect(themeStorage.read(), ThemeMode.dark);
-
     await tester.tap(find.text('K'));
     await tester.pumpAndSettle();
     expect(find.text('Kafka (mock)'), findsOneWidget);
+    expect(find.text('Tampilan'), findsOneWidget);
     expect(find.text('Keluar'), findsOneWidget);
+
+    await tester.tap(find.text('Gelap'));
+    await tester.pumpAndSettle();
+    expect(themeStorage.read(), ThemeMode.dark);
+
+    await tester.tap(find.text('Sistem'));
+    await tester.pumpAndSettle();
+    expect(themeStorage.read(), ThemeMode.system);
 
     await tester.tap(find.text('Keluar'));
     await tester.pumpAndSettle();
