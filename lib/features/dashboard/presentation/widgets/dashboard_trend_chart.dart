@@ -111,16 +111,19 @@ void _drawText(
   Offset anchor,
   TextStyle style, {
   Alignment alignment = Alignment.center,
+  double? maxWidth,
 }) {
   final painter = TextPainter(
     text: TextSpan(text: text, style: style),
     textDirection: TextDirection.ltr,
   )..layout();
-  final offset = Offset(
-    anchor.dx - painter.width * (alignment.x + 1) / 2,
-    anchor.dy - painter.height * (alignment.y + 1) / 2,
-  );
-  painter.paint(canvas, offset);
+  var dx = anchor.dx - painter.width * (alignment.x + 1) / 2;
+  if (maxWidth != null) {
+    final maxDx = math.max(0.0, maxWidth - painter.width);
+    dx = dx.clamp(0.0, maxDx);
+  }
+  final dy = anchor.dy - painter.height * (alignment.y + 1) / 2;
+  painter.paint(canvas, Offset(dx, dy));
 }
 
 void _drawGrid(
@@ -272,17 +275,30 @@ class _UpperTrendPainter extends CustomPainter {
       labelStyle,
     );
 
-    // Label waktu di bawah grafik.
-    for (var i = 0; i <= 4; i++) {
-      final time = windowStart.add(windowEnd.difference(windowStart) * (i / 4));
-      final x = plot.left + plot.width * (i / 4);
+    // Label waktu pada menit bulat agar urut (tanpa menit yang terlewati).
+    final localStart = windowStart.toLocal();
+    final localEnd = windowEnd.toLocal();
+    var tick = DateTime(
+      localStart.year,
+      localStart.month,
+      localStart.day,
+      localStart.hour,
+      localStart.minute,
+    );
+    if (tick.isBefore(localStart)) {
+      tick = tick.add(const Duration(minutes: 1));
+    }
+    while (!tick.isAfter(localEnd)) {
+      final x = geometry.xFor(tick);
       _drawText(
         canvas,
-        formatClock(time, withSeconds: false),
+        formatClock(tick, withSeconds: false),
         Offset(x, plot.bottom + 6),
         labelStyle,
         alignment: Alignment.topCenter,
+        maxWidth: size.width,
       );
+      tick = tick.add(const Duration(minutes: 1));
     }
 
     _drawSeries(

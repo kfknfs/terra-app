@@ -65,15 +65,21 @@ class DashboardSectionHeader extends StatelessWidget {
         DashboardIconBadge(icon: icon, color: accent),
         const SizedBox(width: 11),
         Expanded(
-          child: Text(
-            title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 15,
-              height: 1.2,
-              fontWeight: FontWeight.w700,
-              color: palette.textPrimary,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Text(
+                title,
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 15,
+                  height: 1.2,
+                  fontWeight: FontWeight.w700,
+                  color: palette.textPrimary,
+                ),
+              ),
             ),
           ),
         ),

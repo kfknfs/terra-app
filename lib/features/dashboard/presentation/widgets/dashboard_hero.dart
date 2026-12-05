@@ -5,6 +5,7 @@ import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../domain/dashboard_condition.dart';
 import '../../domain/dashboard_view_state.dart';
+import '../../domain/realtime_telemetry.dart';
 import '../../domain/terra_status.dart';
 import '../dashboard_style.dart';
 import 'dashboard_card.dart';
@@ -59,7 +60,7 @@ class DashboardHero extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Expanded(
                       child: Column(
@@ -78,18 +79,35 @@ class DashboardHero extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 6),
-                          Text(
-                            condition.heroTitle,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 35,
-                              height: 1.02,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: -0.6,
-                              color: condition.textColor(palette),
+                          if (isLive)
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                condition.heroTitle,
+                                maxLines: 1,
+                                style: TextStyle(
+                                  fontSize: 34,
+                                  height: 1.04,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                  color: condition.textColor(palette),
+                                ),
+                              ),
+                            )
+                          else
+                            Text(
+                              condition.heroTitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 25,
+                                height: 1.08,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                                color: condition.textColor(palette),
+                              ),
                             ),
-                          ),
                         ],
                       ),
                     ),
@@ -163,6 +181,11 @@ class DashboardHero extends StatelessWidget {
     }
 
     if (condition.isOffline) {
+      if (state.displayedUpdatedAt == null) {
+        return 'Ponsel tidak terhubung ke internet dan belum ada data '
+            'tersimpan. Peringatan baru tidak akan diterima sampai tersambung '
+            'kembali.';
+      }
       final last = formatClock(state.displayedUpdatedAt);
       return 'Ponsel tidak terhubung ke internet. Menampilkan data tersimpan '
           'terakhir ($last). Peringatan baru tidak akan diterima sampai '
@@ -179,13 +202,14 @@ class DashboardHero extends StatelessWidget {
 
     if (condition.isLive) {
       final status = condition.status;
-      final ledLabel = telemetry?.ledLabel ?? _defaultLedLabel(status);
+      final effectiveLed = telemetry?.ledState ?? _defaultLedState(status);
+      final ledLabel = _ledLabel(effectiveLed);
       final buzzerLabel = telemetry?.buzzerLabel ?? _defaultBuzzerLabel(status);
 
       return [
         _HeroChip(
           label: ledLabel,
-          dotColor: dashboardLedColor(palette, telemetry?.ledState),
+          dotColor: dashboardLedColor(palette, effectiveLed),
         ),
         _HeroChip(label: buzzerLabel, dotColor: condition.accent(palette)),
       ];
@@ -226,12 +250,21 @@ class DashboardHero extends StatelessWidget {
     ];
   }
 
-  String _defaultLedLabel(TerraStatus? status) {
+  TerraLed _defaultLedState(TerraStatus? status) {
     return switch (status) {
-      TerraStatus.aman => SensorLabels.ledAman,
-      TerraStatus.waspada => SensorLabels.ledWaspada,
-      TerraStatus.bahaya => SensorLabels.ledBahaya,
-      null => SensorLabels.ledMati,
+      TerraStatus.aman => TerraLed.biru,
+      TerraStatus.waspada => TerraLed.kuning,
+      TerraStatus.bahaya => TerraLed.merah,
+      null => TerraLed.mati,
+    };
+  }
+
+  String _ledLabel(TerraLed led) {
+    return switch (led) {
+      TerraLed.biru => SensorLabels.ledAman,
+      TerraLed.kuning => SensorLabels.ledWaspada,
+      TerraLed.merah => SensorLabels.ledBahaya,
+      TerraLed.mati => SensorLabels.ledMati,
     };
   }
 

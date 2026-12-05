@@ -25,7 +25,7 @@ class DashboardVibrationCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           DashboardSectionHeader(
-            icon: Icons.show_chart_rounded,
+            icon: Icons.vibration_rounded,
             title: 'Sensor Getaran',
             badge: SensorLabels.vibration,
             color: colors.chartVibration,
@@ -40,10 +40,10 @@ class DashboardVibrationCard extends StatelessWidget {
             child: Row(
               children: [
                 DashboardIconBadge(
-                  icon: Icons.show_chart_rounded,
+                  icon: Icons.vibration_rounded,
                   color: accent,
                   size: 44,
-                  iconSize: 23,
+                  iconSize: 22,
                   radius: 14,
                 ),
                 const SizedBox(width: 12),
@@ -61,6 +61,7 @@ class DashboardVibrationCard extends StatelessWidget {
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.5,
                           color: accent,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 3),

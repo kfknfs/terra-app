@@ -20,7 +20,7 @@ class DashboardMetricGrid extends StatelessWidget {
     final telemetry = state.telemetry;
     final accent = condition.accent(palette);
     final valueColor = condition.isLive
-        ? condition.textColor(palette)
+        ? palette.textPrimary
         : palette.textSecondary;
     final suffix = condition.isWaiting
         ? 'MENUNGGU'
@@ -35,7 +35,7 @@ class DashboardMetricGrid extends StatelessWidget {
             children: [
               Expanded(
                 child: _MetricCard(
-                  label: 'Roll rata-rata',
+                  label: 'Roll',
                   value: waiting ? '-' : formatAngle(telemetry?.roll),
                   suffix: suffix,
                   accent: accent,
@@ -46,7 +46,7 @@ class DashboardMetricGrid extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(
                 child: _MetricCard(
-                  label: 'Pitch rata-rata',
+                  label: 'Pitch',
                   value: waiting ? '-' : formatAngle(telemetry?.pitch),
                   suffix: suffix,
                   accent: accent,
@@ -84,7 +84,7 @@ class DashboardMetricGrid extends StatelessWidget {
                   suffix: suffix,
                   accent: accent,
                   valueColor: valueColor,
-                  icon: Icon(Icons.show_chart_rounded, size: 21, color: accent),
+                  icon: Icon(Icons.vibration_rounded, size: 20, color: accent),
                 ),
               ),
             ],
@@ -158,16 +158,20 @@ class _MetricCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Text(
-                      value,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 21,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                        letterSpacing: -0.4,
-                        color: valueColor,
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        value,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 21,
+                          height: 1,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.4,
+                          color: valueColor,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
                       ),
                     ),
                   ],

@@ -17,8 +17,10 @@ class DashboardMoistureCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final condition = state.condition;
-    final accent = condition.textColor(palette);
     final colors = palette.dashboard;
+    final valueColor = condition.isLive
+        ? condition.textColor(palette)
+        : palette.textSecondary;
 
     return DashboardCard(
       child: Column(
@@ -26,9 +28,9 @@ class DashboardMoistureCard extends StatelessWidget {
         children: [
           DashboardSectionHeader(
             icon: Icons.water_drop_outlined,
-            title: 'Sensor Kelembapan Tanah',
+            title: 'Kelembapan Tanah',
             badge: SensorLabels.moisture,
-            color: colors.chartMoisture,
+            color: condition.isLive ? colors.chartMoisture : colors.stale,
           ),
           const SizedBox(height: 12),
           Text(
@@ -40,12 +42,15 @@ class DashboardMoistureCard extends StatelessWidget {
               height: 1,
               fontWeight: FontWeight.w800,
               letterSpacing: -0.8,
-              color: accent,
+              color: valueColor,
+              fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
           const SizedBox(height: 6),
           Text(
-            'Kelembapan tanah terkini (Soil v1.2)',
+            condition.isLive
+                ? 'Kelembapan tanah terkini (Soil v1.2)'
+                : 'Kelembapan tanah terakhir (Soil v1.2)',
             style: TextStyle(
               fontSize: 11,
               height: 1.3,
