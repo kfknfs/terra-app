@@ -10,8 +10,11 @@ import 'package:terra/features/dashboard/domain/dashboard_repository.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
+import 'package:terra/features/history/domain/history_repository.dart';
+import 'package:terra/features/history/providers/history_providers.dart';
 
 import '../../support/fake_dashboard_repository.dart';
+import '../../support/fake_history_repository.dart';
 
 final _now = DateTime(2026, 11, 20, 14, 32, 7);
 
@@ -38,11 +41,13 @@ RealtimeTelemetry _pembacaan() {
 Widget _bungkus(
   AuthRepository authRepository,
   DashboardRepository dashboardRepository,
+  HistoryRepository historyRepository,
 ) {
   return ProviderScope(
     overrides: [
       authRepositoryProvider.overrideWithValue(authRepository),
       dashboardRepositoryProvider.overrideWithValue(dashboardRepository),
+      historyRepositoryProvider.overrideWithValue(historyRepository),
       clockProvider.overrideWithValue(() => _now),
     ],
     child: MaterialApp(theme: AppTheme.dark, home: const AuthGate()),
@@ -59,20 +64,23 @@ Future<void> _pumpDashboard(WidgetTester tester) async {
 
 void main() {
   late FakeDashboardRepository dashboard;
+  late FakeHistoryRepository history;
 
   setUp(() {
     dashboard = FakeDashboardRepository(telemetry: _pembacaan());
+    history = FakeHistoryRepository(initialEntries: const []);
   });
 
   tearDown(() {
     dashboard.dispose();
+    history.dispose();
   });
 
   testWidgets('belum masuk menampilkan layar Login', (tester) async {
     final repo = MockAuthRepository(signInDelay: Duration.zero);
     addTearDown(repo.dispose);
 
-    await tester.pumpWidget(_bungkus(repo, dashboard));
+    await tester.pumpWidget(_bungkus(repo, dashboard, history));
     await _pumpDashboard(tester);
 
     expect(find.text('Selamat datang'), findsOneWidget);
@@ -86,7 +94,7 @@ void main() {
     final repo = MockAuthRepository(signInDelay: Duration.zero);
     addTearDown(repo.dispose);
 
-    await tester.pumpWidget(_bungkus(repo, dashboard));
+    await tester.pumpWidget(_bungkus(repo, dashboard, history));
     await _pumpDashboard(tester);
 
     await tester.ensureVisible(find.text('Masuk dengan Google'));
@@ -108,7 +116,7 @@ void main() {
     );
     addTearDown(repo.dispose);
 
-    await tester.pumpWidget(_bungkus(repo, dashboard));
+    await tester.pumpWidget(_bungkus(repo, dashboard, history));
     await _pumpDashboard(tester);
 
     expect(find.text('Dashboard'), findsOneWidget);
@@ -122,7 +130,7 @@ void main() {
     );
     addTearDown(repo.dispose);
 
-    await tester.pumpWidget(_bungkus(repo, dashboard));
+    await tester.pumpWidget(_bungkus(repo, dashboard, history));
     await _pumpDashboard(tester);
 
     await tester.tap(find.text('Tentang'));

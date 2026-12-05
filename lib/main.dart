@@ -32,6 +32,11 @@ Future<void> main() async {
       final database = FirebaseDatabase.instance;
       database.setPersistenceEnabled(true);
       await database.ref('realtime').keepSynced(true);
+      await database
+          .ref('history')
+          .orderByChild('timestamp')
+          .limitToLast(10)
+          .keepSynced(true);
     } catch (error, stackTrace) {
       startupError = error;
       debugPrint('TERRA: gagal menginisialisasi Firebase: $error');
