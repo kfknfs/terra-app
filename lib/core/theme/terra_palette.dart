@@ -82,9 +82,202 @@ class TerraPalette {
       ? TerraLoginColors.dark
       : TerraLoginColors.light;
 
+  /// Token khusus Dashboard, Riwayat, dan Tentang.
+  ///
+  /// Warna status inti tetap memakai [safe], [warning], dan [danger]. Kelas
+  /// [TerraDashboardColors] hanya menambah turunan lembut, warna kondisi
+  /// non-status, serta warna grafik dan navigasi.
+  TerraDashboardColors get dashboard => brightness == Brightness.dark
+      ? TerraDashboardColors.dark
+      : TerraDashboardColors.light;
+
   static TerraPalette of(BuildContext context) {
     return Theme.of(context).brightness == Brightness.dark ? dark : light;
   }
+}
+
+/// Warna pendukung Dashboard dari frame Figma tema gelap dan terang.
+@immutable
+class TerraDashboardColors {
+  const TerraDashboardColors({
+    required this.card,
+    required this.cardInner,
+    required this.cardBorder,
+    required this.cardShadow,
+    required this.surfaceMuted,
+    required this.chipSurface,
+    required this.chipBorder,
+    required this.pillSurface,
+    required this.pillBorder,
+    required this.navSurface,
+    required this.navBorder,
+    required this.navActiveSurface,
+    required this.navInactive,
+    required this.avatarSurface,
+    required this.avatarBorder,
+    required this.avatarText,
+    required this.logoStart,
+    required this.logoEnd,
+    required this.safeSoft,
+    required this.warningSoft,
+    required this.dangerSoft,
+    required this.stale,
+    required this.staleSoft,
+    required this.offline,
+    required this.offlineSoft,
+    required this.waiting,
+    required this.waitingSoft,
+    required this.ledGreen,
+    required this.ledYellow,
+    required this.ledRed,
+    required this.ledOff,
+    required this.chartTilt,
+    required this.chartMoisture,
+    required this.chartVibration,
+    required this.chartGrid,
+    required this.chartFill,
+    required this.dashedBorder,
+    required this.heroShadow,
+    required this.divider,
+    required this.retryButton,
+    required this.retryButtonText,
+    required this.onStatus,
+  });
+
+  final Color card;
+  final Color cardInner;
+  final Color cardBorder;
+  final Color cardShadow;
+  final Color surfaceMuted;
+  final Color chipSurface;
+  final Color chipBorder;
+  final Color pillSurface;
+  final Color pillBorder;
+  final Color navSurface;
+  final Color navBorder;
+  final Color navActiveSurface;
+  final Color navInactive;
+  final Color avatarSurface;
+  final Color avatarBorder;
+  final Color avatarText;
+  final Color logoStart;
+  final Color logoEnd;
+  final Color safeSoft;
+  final Color warningSoft;
+  final Color dangerSoft;
+  final Color stale;
+  final Color staleSoft;
+  final Color offline;
+  final Color offlineSoft;
+  final Color waiting;
+  final Color waitingSoft;
+  final Color ledGreen;
+  final Color ledYellow;
+  final Color ledRed;
+  final Color ledOff;
+  final Color chartTilt;
+  final Color chartMoisture;
+  final Color chartVibration;
+  final Color chartGrid;
+  final Color chartFill;
+  final Color dashedBorder;
+  final Color heroShadow;
+  final Color divider;
+  final Color retryButton;
+  final Color retryButtonText;
+
+  /// Warna teks/ikon di atas bidang berwarna status.
+  final Color onStatus;
+
+  static const TerraDashboardColors dark = TerraDashboardColors(
+    card: Color(0xFF111A2F),
+    cardInner: Color(0xFF17223D),
+    cardBorder: Color(0xFF222E4D),
+    cardShadow: Color(0x33060C1C),
+    surfaceMuted: Color(0xFF0C1324),
+    chipSurface: Color(0xFF182742),
+    chipBorder: Color(0xFF263454),
+    pillSurface: Color(0xFF101A30),
+    pillBorder: Color(0xFF263454),
+    navSurface: Color(0xFF111A2F),
+    navBorder: Color(0xFF1C2945),
+    navActiveSurface: Color(0xFF1B2B4D),
+    navInactive: Color(0xFF8794B5),
+    avatarSurface: Color(0xFF1B2B4D),
+    avatarBorder: Color(0xFF2B3B70),
+    avatarText: Color(0xFFDBEAFE),
+    logoStart: Color(0xFF3B82F6),
+    logoEnd: Color(0xFF2563EB),
+    safeSoft: Color(0xFF14352E),
+    warningSoft: Color(0xFF3A2E12),
+    dangerSoft: Color(0xFF3B1B25),
+    stale: Color(0xFF94A3B8),
+    staleSoft: Color(0xFF1B2436),
+    offline: Color(0xFF94A3B8),
+    offlineSoft: Color(0xFF1B2436),
+    waiting: Color(0xFF60A5FA),
+    waitingSoft: Color(0xFF14294A),
+    ledGreen: Color(0xFF34D399),
+    ledYellow: Color(0xFFFBBF24),
+    ledRed: Color(0xFFFB7185),
+    ledOff: Color(0xFF475569),
+    chartTilt: Color(0xFF60A5FA),
+    chartMoisture: Color(0xFF2DD4BF),
+    chartVibration: Color(0xFFA78BFA),
+    chartGrid: Color(0xFF263454),
+    chartFill: Color(0xFF1F3B52),
+    dashedBorder: Color(0xFF475569),
+    heroShadow: Color(0x33060C1C),
+    divider: Color(0xFF222E4D),
+    retryButton: Color(0xFF3B82F6),
+    retryButtonText: Color(0xFFFFFFFF),
+    onStatus: Color(0xFFF1F5F9),
+  );
+
+  static const TerraDashboardColors light = TerraDashboardColors(
+    card: Color(0xFFFFFFFF),
+    cardInner: Color(0xFFF1F5F9),
+    cardBorder: Color(0xFFE2E8F0),
+    cardShadow: Color(0x142462EB),
+    surfaceMuted: Color(0xFFF8FAFC),
+    chipSurface: Color(0xFFF8FAFC),
+    chipBorder: Color(0xFFE2E8F0),
+    pillSurface: Color(0xFFFFFFFF),
+    pillBorder: Color(0xFFE2E8F0),
+    navSurface: Color(0xFFFFFFFF),
+    navBorder: Color(0xFFE2E8F0),
+    navActiveSurface: Color(0xFFE8F0FE),
+    navInactive: Color(0xFF64748B),
+    avatarSurface: Color(0xFFE8F0FE),
+    avatarBorder: Color(0xFFBFDBFE),
+    avatarText: Color(0xFF1D4ED8),
+    logoStart: Color(0xFF3B82F6),
+    logoEnd: Color(0xFF2563EB),
+    safeSoft: Color(0xFFE7F7F0),
+    warningSoft: Color(0xFFFEF4E2),
+    dangerSoft: Color(0xFFFDE8EC),
+    stale: Color(0xFF64748B),
+    staleSoft: Color(0xFFEEF2F7),
+    offline: Color(0xFF64748B),
+    offlineSoft: Color(0xFFEEF2F7),
+    waiting: Color(0xFF2563EB),
+    waitingSoft: Color(0xFFE8F0FE),
+    ledGreen: Color(0xFF059669),
+    ledYellow: Color(0xFFD97706),
+    ledRed: Color(0xFFE11D48),
+    ledOff: Color(0xFFCBD5E1),
+    chartTilt: Color(0xFF2563EB),
+    chartMoisture: Color(0xFF0D9488),
+    chartVibration: Color(0xFF7C3AED),
+    chartGrid: Color(0xFFE2E8F0),
+    chartFill: Color(0xFFD5F5F0),
+    dashedBorder: Color(0xFFCBD5E1),
+    heroShadow: Color(0x142462EB),
+    divider: Color(0xFFE2E8F0),
+    retryButton: Color(0xFF2563EB),
+    retryButtonText: Color(0xFFFFFFFF),
+    onStatus: Color(0xFF0F172A),
+  );
 }
 
 /// Warna layar login dari frame Figma `login gelap` dan `login terang`.
