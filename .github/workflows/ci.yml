@@ -14,7 +14,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pull-requests: write
 
 concurrency:
@@ -52,6 +52,7 @@ jobs:
         run: flutter test --update-goldens tool/ui_preview_test.dart
 
       - name: Upload UI preview artifacts
+        id: upload-previews
         if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
@@ -65,9 +66,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACT_URL: ${{ steps.upload-previews.outputs.artifact-url }}
         run: |
           gh --version
           SHORT_SHA="${COMMIT_SHA:0:7}"
+          TARGET_URL="${ARTIFACT_URL:-$RUN_URL}"
           cat <<EOF > build/ui_previews/comment.md
           ## Preview UI Otomatis (\`$SHORT_SHA\`)
 
@@ -90,7 +94,7 @@ jobs:
 
           </details>
           EOF
-          gh pr comment "$PR_NUMBER" \
+          if ! gh pr comment "$PR_NUMBER" \
             --edit-last --create-if-none \
             --body-file build/ui_previews/comment.md \
             --attach "build/ui_previews/dashboard_aman_dark.png#Dashboard AMAN Gelap" \
@@ -100,4 +104,19 @@ jobs:
             --attach "build/ui_previews/riwayat_light.png#Riwayat Terang" \
             --attach "build/ui_previews/dashboard_bahaya_dark.png#Dashboard BAHAYA Gelap" \
             --attach "build/ui_previews/login_dark.png#Login Gelap" \
-            --attach "build/ui_previews/login_light.png#Login Terang"
+            --attach "build/ui_previews/login_light.png#Login Terang"; then
+            echo "Notice: gh --attach ditolak untuk token CI; mengirim tautan artifact preview UI."
+            cat <<EOF > build/ui_previews/comment_fallback.md
+          ## Preview UI Otomatis (\`$SHORT_SHA\`)
+
+          CI sudah merender **8 screenshot UI** (\`360 dp @2x\`, mode mock, tema Gelap & Terang: Dashboard AMAN/BAHAYA, Riwayat, Tentang, dan Login).
+
+          - **Unduh semua preview PNG:** [ui-previews-pr-$PR_NUMBER]($TARGET_URL)
+          - **Ringkasan run CI:** $RUN_URL
+
+          _(Catatan: GitHub tidak mengizinkan \`GITHUB_TOKEN\` mengunggah lampiran inline ke PR; jalankan \`gh pr edit --attach\` / \`gh pr create --attach\` secara lokal bila ingin gambar tampil langsung di PR.)_
+          EOF
+            gh pr comment "$PR_NUMBER" \
+              --edit-last --create-if-none \
+              --body-file build/ui_previews/comment_fallback.md
+          fi
