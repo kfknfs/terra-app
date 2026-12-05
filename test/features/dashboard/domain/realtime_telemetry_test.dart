@@ -1,6 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/config/sensor_labels.dart';
+import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
+import 'package:terra/features/dashboard/presentation/dashboard_style.dart';
 
 void main() {
   group('RealtimeTelemetry.fromMap', () {
@@ -145,9 +148,21 @@ void main() {
 
       final aman = RealtimeTelemetry.fromMap({
         'status': 'AMAN',
+        'led_blue': 1,
         'buzzer_active': 0,
       });
       expect(aman.buzzerLabel, 'Buzzer: Mati');
+      expect(aman.ledLabel, 'LED Biru');
+      expect(SensorLabels.tilt, 'ADXL345');
+      expect(SensorLabels.vibration, 'ADXL345');
+      expect(
+        dashboardLedColor(TerraPalette.dark, TerraLed.hijau),
+        TerraPalette.dark.accent,
+      );
+      expect(
+        dashboardLedColor(TerraPalette.light, TerraLed.hijau),
+        TerraPalette.light.accent,
+      );
     });
   });
 

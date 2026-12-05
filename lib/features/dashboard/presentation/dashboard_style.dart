@@ -106,7 +106,7 @@ LinearGradient dashboardPageGradient(
 Color dashboardLedColor(TerraPalette palette, TerraLed? led) {
   final dashboard = palette.dashboard;
   return switch (led) {
-    TerraLed.hijau => dashboard.ledGreen,
+    TerraLed.hijau => palette.accent,
     TerraLed.kuning => dashboard.ledYellow,
     TerraLed.merah => dashboard.ledRed,
     TerraLed.mati => dashboard.ledOff,
