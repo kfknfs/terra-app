@@ -85,6 +85,10 @@ jobs:
           | :---: | :---: | :---: |
           | ![Dashboard AMAN Terang](./dashboard_aman_light.png) | ![Riwayat Terang](./riwayat_light.png) | ![Dashboard BAHAYA Gelap](./dashboard_bahaya_dark.png) |
 
+          | Dashboard Data Usang | Dashboard Koneksi Terputus | Dashboard Menunggu Data |
+          | :---: | :---: | :---: |
+          | ![Dashboard Data Usang](./dashboard_usang_dark.png) | ![Dashboard Koneksi Terputus](./dashboard_offline_dark.png) | ![Dashboard Menunggu Data](./dashboard_menunggu_dark.png) |
+
           <details>
           <summary>Lihat preview Halaman Login (Gelap & Terang)</summary>
 
@@ -103,13 +107,16 @@ jobs:
             --attach "build/ui_previews/dashboard_aman_light.png#Dashboard AMAN Terang" \
             --attach "build/ui_previews/riwayat_light.png#Riwayat Terang" \
             --attach "build/ui_previews/dashboard_bahaya_dark.png#Dashboard BAHAYA Gelap" \
+            --attach "build/ui_previews/dashboard_usang_dark.png#Dashboard Data Usang" \
+            --attach "build/ui_previews/dashboard_offline_dark.png#Dashboard Koneksi Terputus" \
+            --attach "build/ui_previews/dashboard_menunggu_dark.png#Dashboard Menunggu Data" \
             --attach "build/ui_previews/login_dark.png#Login Gelap" \
             --attach "build/ui_previews/login_light.png#Login Terang"; then
             echo "Notice: gh --attach ditolak untuk token CI; mengirim tautan artifact preview UI."
             cat <<EOF > build/ui_previews/comment_fallback.md
           ## Preview UI Otomatis (\`$SHORT_SHA\`)
 
-          CI sudah merender **8 screenshot UI** (\`360 dp @2x\`, mode mock, tema Gelap & Terang: Dashboard AMAN/BAHAYA, Riwayat, Tentang, dan Login).
+          CI sudah merender **11 screenshot UI** (\`360 dp @2x\`, mode mock, tema Gelap & Terang: Dashboard AMAN/BAHAYA/Data usang/Koneksi terputus/Menunggu data, Riwayat, Tentang, dan Login).
 
           - **Unduh semua preview PNG:** [ui-previews-pr-$PR_NUMBER]($TARGET_URL)
           - **Ringkasan run CI:** $RUN_URL

@@ -155,7 +155,7 @@ void main() {
           roll: 0,
           pitch: 0,
           moisture: 0,
-          vibration: 0,
+          vibrationDelta: 0,
           timestamp: dashboardTestNow.millisecondsSinceEpoch,
         ),
       ],

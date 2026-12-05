@@ -2,13 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/presentation/dashboard_screen.dart';
+import 'package:terra/features/dashboard/presentation/widgets/dashboard_connection_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_metric_grid.dart';
+import 'package:terra/features/dashboard/presentation/widgets/dashboard_tilt_card.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
 import 'package:terra/features/shell/presentation/main_shell.dart';
@@ -313,5 +316,149 @@ void main() {
     await tester.pump(const Duration(milliseconds: 30));
     expect(find.text('Tracking Earth Risk & Real-time Alert'), findsOneWidget);
     expect(find.text('Tampilan'), findsOneWidget);
+  });
+
+  testWidgets('AMAN tanpa led_blue tetap menampilkan LED Biru dengan titik biru', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(360, 640));
+    final repository = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry(
+        status: TerraStatus.aman,
+        roll: -2.3,
+        pitch: 12.6,
+        moisture: 45.2,
+        vibrationDelta: 0.02,
+        buzzerActive: 0,
+        timestamp: dashboardTestNow.millisecondsSinceEpoch,
+      ),
+    );
+    addTearDown(repository.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: repository, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(find.text('LED Biru'), findsOneWidget);
+    final chipRow = find.ancestor(
+      of: find.text('LED Biru'),
+      matching: find.byType(Row),
+    );
+    final dot = tester.widget<Container>(
+      find.descendant(of: chipRow.first, matching: find.byType(Container)).first,
+    );
+    final decoration = dot.decoration! as BoxDecoration;
+    expect(decoration.color, TerraPalette.dark.accent);
+  });
+
+  testWidgets('Sensor Kemiringan memakai ADXL345 tunggal tanpa MPU-6050 atau rata-rata', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(360, 640));
+    final repository = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry(
+        status: TerraStatus.bahaya,
+        roll: -14.2,
+        pitch: 8.5,
+        moisture: 83.1,
+        vibrationDelta: 0.46,
+        ledRed: 1,
+        buzzerActive: 1,
+        timestamp: dashboardTestNow.millisecondsSinceEpoch,
+      ),
+    );
+    addTearDown(repository.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: repository, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
+    final tiltCard = find.byType(DashboardTiltCard);
+    expect(tiltCard, findsOneWidget);
+    expect(
+      find.descendant(of: tiltCard, matching: find.text('-14,2°')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tiltCard, matching: find.text('8,5°')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: tiltCard, matching: find.text('14,2°')),
+      findsOneWidget,
+    );
+    expect(find.textContaining('MPU-6050'), findsNothing);
+    expect(find.textContaining('rata-rata'), findsNothing);
+  });
+
+  testWidgets('data usang memakai label Kelembapan tanah terakhir', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(360, 640));
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(
+        TerraStatus.waspada,
+        at: dashboardTestNow.subtract(const Duration(minutes: 3)),
+      ),
+    );
+    addTearDown(repository.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: repository, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(
+      await _scrollUntilText(tester, 'Kelembapan tanah terakhir (Soil v1.2)'),
+      isTrue,
+    );
+    expect(find.text('Kelembapan tanah terkini (Soil v1.2)'), findsNothing);
+  });
+
+  testWidgets('koneksi terputus tanpa data tersimpan tidak menampilkan (-)', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(360, 640));
+    final repository = FakeDashboardRepository(
+      telemetry: null,
+      connected: false,
+    );
+    addTearDown(repository.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: repository, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(find.textContaining('belum ada data tersimpan'), findsOneWidget);
+    expect(find.textContaining('(-)'), findsNothing);
+  });
+
+  testWidgets('menunggu data menampilkan ADXL345 pada Status Koneksi tanpa MPU-6050', (
+    tester,
+  ) async {
+    _setSize(tester, const Size(360, 640));
+    final repository = FakeDashboardRepository(telemetry: null);
+    addTearDown(repository.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: repository, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
+    final connCard = find.byType(DashboardConnectionCard);
+    expect(connCard, findsOneWidget);
+    expect(
+      find.descendant(
+        of: connCard,
+        matching: find.text('ADXL345 (kemiringan)'),
+      ),
+      findsOneWidget,
+    );
+    expect(find.textContaining('MPU-6050'), findsNothing);
   });
 }

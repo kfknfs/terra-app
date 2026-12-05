@@ -136,12 +136,20 @@ void _configurePhoneViewport(WidgetTester tester, {double height = 1600}) {
 }
 
 class _StaticDashboardRepository implements DashboardRepository {
-  const _StaticDashboardRepository(this.status);
+  const _StaticDashboardRepository({
+    this.status = TerraStatus.aman,
+    this.connected = true,
+    this.age = Duration.zero,
+    this.waiting = false,
+  });
 
   final TerraStatus status;
+  final bool connected;
+  final Duration age;
+  final bool waiting;
 
   @override
-  Stream<bool> watchConnection() => Stream<bool>.value(true);
+  Stream<bool> watchConnection() => Stream<bool>.value(connected);
 
   @override
   Stream<Duration> watchServerTimeOffset() =>
@@ -149,8 +157,14 @@ class _StaticDashboardRepository implements DashboardRepository {
 
   @override
   Stream<RealtimeTelemetry?> watchTelemetry() async* {
-    for (var i = 11; i >= 0; i--) {
-      final timestamp = _previewNow.subtract(Duration(seconds: i * 25));
+    if (waiting) {
+      yield null;
+      return;
+    }
+
+    final anchor = _previewNow.subtract(age);
+    for (var i = 30; i >= 0; i--) {
+      final timestamp = anchor.subtract(Duration(seconds: i * 10));
       yield _readingFor(status, timestamp, phase: i);
     }
   }
@@ -172,7 +186,7 @@ class _StaticDashboardRepository implements DashboardRepository {
       TerraStatus.bahaya => (14.2, 34.8, 83.1, 0.46),
     };
 
-    final wobble = phase == 0 ? 0.0 : math.sin(phase * 0.75);
+    final wobble = phase == 0 ? 0.0 : math.sin(phase * 0.45);
     final roll = baseRoll + wobble * 0.35;
     final pitch = basePitch + wobble * 0.45;
     final moisture = (baseMoisture + wobble * 1.4).clamp(0.0, 100.0).toDouble();
@@ -184,19 +198,12 @@ class _StaticDashboardRepository implements DashboardRepository {
       pitch: pitch,
       moisture: moisture,
       soilRawAdc: (380 + moisture * 3).round(),
-      vibration: vibration,
       vibrationDelta: vibration,
-      airTemp: 28.4,
-      airHumidity: 65.0,
       ledBlue: status == TerraStatus.aman ? 1 : 0,
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,
       buzzerActive: status == TerraStatus.aman ? 0 : 1,
       timestamp: timestamp.millisecondsSinceEpoch,
-      mpuRoll: roll - 0.2,
-      mpuPitch: pitch - 0.2,
-      adxlRoll: roll + 0.2,
-      adxlPitch: pitch + 0.2,
     );
   }
 }
@@ -246,8 +253,8 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 1760);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.aman);
+    _configurePhoneViewport(tester, height: 4040);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
       _shellPreviewApp(
@@ -267,8 +274,8 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Terang)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 1760);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.aman);
+    _configurePhoneViewport(tester, height: 4040);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
       _shellPreviewApp(
@@ -288,8 +295,8 @@ void main() {
 
   testWidgets('render preview Dashboard BAHAYA (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 1760);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.bahaya);
+    _configurePhoneViewport(tester, height: 4040);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
 
     await tester.pumpWidget(
       _shellPreviewApp(
@@ -307,10 +314,82 @@ void main() {
     );
   });
 
+  testWidgets('render preview Dashboard Data usang (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 3280);
+    const dashRepo = _StaticDashboardRepository(
+      status: TerraStatus.waspada,
+      age: Duration(minutes: 3),
+    );
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/dashboard_usang_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Dashboard Koneksi terputus (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 3420);
+    const dashRepo = _StaticDashboardRepository(
+      status: TerraStatus.waspada,
+      connected: false,
+      age: Duration(minutes: 3),
+    );
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/dashboard_offline_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Dashboard Menunggu data (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 2920);
+    const dashRepo = _StaticDashboardRepository(waiting: true);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/dashboard_menunggu_dark.png'),
+    );
+  });
+
   testWidgets('render preview Riwayat (Gelap)', (tester) async {
     await _loadRealFonts();
     _configurePhoneViewport(tester);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.aman);
+    const dashRepo = _StaticDashboardRepository();
     final histRepo = MockHistoryRepository(anchor: _previewNow);
     addTearDown(histRepo.dispose);
 
@@ -334,7 +413,7 @@ void main() {
   testWidgets('render preview Riwayat (Terang)', (tester) async {
     await _loadRealFonts();
     _configurePhoneViewport(tester);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.aman);
+    const dashRepo = _StaticDashboardRepository();
     final histRepo = MockHistoryRepository(anchor: _previewNow);
     addTearDown(histRepo.dispose);
 
@@ -358,7 +437,7 @@ void main() {
   testWidgets('render preview Tentang (Gelap)', (tester) async {
     await _loadRealFonts();
     _configurePhoneViewport(tester);
-    final dashRepo = const _StaticDashboardRepository(TerraStatus.aman);
+    const dashRepo = _StaticDashboardRepository();
     final authRepo = MockAuthRepository(initialUser: user);
     addTearDown(authRepo.dispose);
 

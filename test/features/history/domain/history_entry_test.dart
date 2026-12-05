@@ -84,12 +84,14 @@ void main() {
       expect(entry.vibrationGrams, 0.0);
     });
 
-    test('vibration_delta diprioritaskan di atas flag vibration 0/1', () {
+    test('vibration_delta diprioritaskan di atas flag vibration 0/1 dan toMap bersih', () {
       final withDelta = HistoryEntry.tryParse(
         id: 'v1',
         map: {'status_baru': 'WASPADA', 'vibration': 1, 'vibration_delta': 0.25},
       );
       expect(withDelta!.vibrationGrams, 0.25);
+      expect(withDelta.toMap()['vibration_delta'], 0.25);
+      expect(withDelta.toMap().containsKey('vibration'), isFalse);
 
       final flagOnly = HistoryEntry.tryParse(
         id: 'v2',
