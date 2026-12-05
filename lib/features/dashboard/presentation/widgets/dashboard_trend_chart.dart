@@ -23,6 +23,12 @@ class DashboardTrendChart extends StatelessWidget {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
     final windowStart = windowEnd.subtract(ThresholdConfig.trendWindow);
+    final labelStyle = DefaultTextStyle.of(context).style.copyWith(
+      fontSize: 9.5,
+      height: 1.1,
+      fontWeight: FontWeight.w400,
+      color: palette.textMuted,
+    );
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -38,7 +44,7 @@ class DashboardTrendChart extends StatelessWidget {
               tiltColor: colors.chartTilt,
               moistureColor: colors.chartMoisture,
               gridColor: colors.chartGrid,
-              textColor: palette.textMuted,
+              labelStyle: labelStyle,
             ),
           ),
         ),
@@ -63,7 +69,7 @@ class DashboardTrendChart extends StatelessWidget {
               windowEnd: windowEnd,
               color: colors.chartVibration,
               gridColor: colors.chartGrid,
-              textColor: palette.textMuted,
+              labelStyle: labelStyle,
             ),
           ),
         ),
@@ -228,7 +234,7 @@ class _UpperTrendPainter extends CustomPainter {
     required this.tiltColor,
     required this.moistureColor,
     required this.gridColor,
-    required this.textColor,
+    required this.labelStyle,
   });
 
   final List<TrendPoint> points;
@@ -237,7 +243,7 @@ class _UpperTrendPainter extends CustomPainter {
   final Color tiltColor;
   final Color moistureColor;
   final Color gridColor;
-  final Color textColor;
+  final TextStyle labelStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -256,7 +262,6 @@ class _UpperTrendPainter extends CustomPainter {
       windowStart: windowStart,
       windowEnd: windowEnd,
     );
-    final labelStyle = TextStyle(fontSize: 9.5, color: textColor);
 
     _drawGrid(
       canvas,
@@ -309,7 +314,7 @@ class _UpperTrendPainter extends CustomPainter {
         oldDelegate.tiltColor != tiltColor ||
         oldDelegate.moistureColor != moistureColor ||
         oldDelegate.gridColor != gridColor ||
-        oldDelegate.textColor != textColor;
+        oldDelegate.labelStyle != labelStyle;
   }
 }
 
@@ -320,7 +325,7 @@ class _LowerTrendPainter extends CustomPainter {
     required this.windowEnd,
     required this.color,
     required this.gridColor,
-    required this.textColor,
+    required this.labelStyle,
   });
 
   final List<TrendPoint> points;
@@ -328,7 +333,7 @@ class _LowerTrendPainter extends CustomPainter {
   final DateTime windowEnd;
   final Color color;
   final Color gridColor;
-  final Color textColor;
+  final TextStyle labelStyle;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -347,7 +352,6 @@ class _LowerTrendPainter extends CustomPainter {
       windowStart: windowStart,
       windowEnd: windowEnd,
     );
-    final labelStyle = TextStyle(fontSize: 9.5, color: textColor);
 
     _drawGrid(
       canvas,
@@ -376,6 +380,6 @@ class _LowerTrendPainter extends CustomPainter {
         oldDelegate.windowEnd != windowEnd ||
         oldDelegate.color != color ||
         oldDelegate.gridColor != gridColor ||
-        oldDelegate.textColor != textColor;
+        oldDelegate.labelStyle != labelStyle;
   }
 }

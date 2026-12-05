@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: write
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
@@ -45,3 +46,58 @@ jobs:
 
       - name: Run tests
         run: flutter test --reporter expanded
+
+      - name: Render UI previews
+        if: github.event_name == 'pull_request'
+        run: flutter test --update-goldens tool/ui_preview_test.dart
+
+      - name: Upload UI preview artifacts
+        if: github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ui-previews-pr-${{ github.event.pull_request.number }}
+          path: build/ui_previews/*.png
+          retention-days: 14
+
+      - name: Comment UI previews on PR
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          COMMIT_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh --version
+          SHORT_SHA="${COMMIT_SHA:0:7}"
+          cat <<EOF > build/ui_previews/comment.md
+          ## Preview UI Otomatis (\`$SHORT_SHA\`)
+
+          Dirender otomatis oleh CI pada \`360 dp @2x\` (mode mock).
+
+          | Dashboard AMAN (Gelap) | Riwayat (Gelap) | Tentang (Gelap) |
+          | :---: | :---: | :---: |
+          | ![Dashboard AMAN Gelap](./dashboard_aman_dark.png) | ![Riwayat Gelap](./riwayat_dark.png) | ![Tentang Gelap](./tentang_dark.png) |
+
+          | Dashboard AMAN (Terang) | Riwayat (Terang) | Dashboard BAHAYA (Gelap) |
+          | :---: | :---: | :---: |
+          | ![Dashboard AMAN Terang](./dashboard_aman_light.png) | ![Riwayat Terang](./riwayat_light.png) | ![Dashboard BAHAYA Gelap](./dashboard_bahaya_dark.png) |
+
+          <details>
+          <summary>Lihat preview Halaman Login (Gelap & Terang)</summary>
+
+          | Login (Gelap) | Login (Terang) |
+          | :---: | :---: |
+          | ![Login Gelap](./login_dark.png) | ![Login Terang](./login_light.png) |
+
+          </details>
+          EOF
+          gh pr comment "$PR_NUMBER" \
+            --edit-last --create-if-none \
+            --body-file build/ui_previews/comment.md \
+            --attach "build/ui_previews/dashboard_aman_dark.png#Dashboard AMAN Gelap" \
+            --attach "build/ui_previews/riwayat_dark.png#Riwayat Gelap" \
+            --attach "build/ui_previews/tentang_dark.png#Tentang Gelap" \
+            --attach "build/ui_previews/dashboard_aman_light.png#Dashboard AMAN Terang" \
+            --attach "build/ui_previews/riwayat_light.png#Riwayat Terang" \
+            --attach "build/ui_previews/dashboard_bahaya_dark.png#Dashboard BAHAYA Gelap" \
+            --attach "build/ui_previews/login_dark.png#Login Gelap" \
+            --attach "build/ui_previews/login_light.png#Login Terang"
