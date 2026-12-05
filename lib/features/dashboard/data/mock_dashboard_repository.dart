@@ -180,19 +180,12 @@ class MockDashboardRepository implements DashboardRepository {
       pitch: adjustedPitch,
       moisture: adjustedMoisture,
       soilRawAdc: (380 + adjustedMoisture * 3).round(),
-      vibration: adjustedVibration,
       vibrationDelta: adjustedVibration,
-      airTemp: 28.4 + wobble * 0.1,
-      airHumidity: 65.0 + wobble * 0.5,
       ledBlue: status == TerraStatus.aman ? 1 : 0,
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,
       buzzerActive: status == TerraStatus.aman ? 0 : 1,
       timestamp: timestamp.millisecondsSinceEpoch,
-      mpuRoll: adjustedRoll - 0.2,
-      mpuPitch: adjustedPitch - 0.2,
-      adxlRoll: adjustedRoll + 0.2,
-      adxlPitch: adjustedPitch + 0.2,
     );
   }
 

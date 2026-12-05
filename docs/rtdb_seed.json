@@ -5,10 +5,7 @@
     "pitch": 0.0,
     "moisture": 0.0,
     "soil_raw_adc": 0,
-    "vibration": 0,
     "vibration_delta": 0.0,
-    "air_temp": 0.0,
-    "air_humidity": 0.0,
     "led_blue": 1,
     "led_yellow": 0,
     "led_red": 0,
@@ -25,7 +22,7 @@
       "roll": 0.0,
       "pitch": 0.0,
       "moisture": 0.0,
-      "vibration": 0,
+      "vibration_delta": 0.0,
       "timestamp": {
         ".sv": "timestamp"
       }
