@@ -2,14 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/terra_palette.dart';
-import '../../dashboard/presentation/dashboard_placeholder.dart';
+import '../../shell/presentation/main_shell.dart';
 import '../providers/auth_providers.dart';
 import 'login_screen.dart';
 
 /// Menentukan layar berdasarkan status sesi pengguna.
 ///
 /// Belum masuk menampilkan layar Login, sedangkan sesi aktif menampilkan
-/// placeholder Dashboard.
+/// kerangka navigasi Dashboard, Riwayat, dan Tentang.
 class AuthGate extends ConsumerWidget {
   const AuthGate({super.key});
 
@@ -22,7 +22,7 @@ class AuthGate extends ConsumerWidget {
         if (user == null) {
           return const LoginScreen();
         }
-        return DashboardPlaceholder(user: user);
+        return MainShell(user: user);
       },
       loading: () => const _AuthLoading(),
       error: (_, _) => const _AuthError(),

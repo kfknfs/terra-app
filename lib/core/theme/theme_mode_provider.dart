@@ -85,8 +85,13 @@ class ThemeModeController extends Notifier<ThemeMode> {
         ? ThemeMode.light
         : ThemeMode.dark;
 
-    state = next;
-    await ref.read(themeModeStorageProvider).write(next);
+    await setMode(next);
+  }
+
+  /// Memilih mode tema secara eksplisit dari halaman Tentang.
+  Future<void> setMode(ThemeMode mode) async {
+    state = mode;
+    await ref.read(themeModeStorageProvider).write(mode);
   }
 
   Brightness get _currentBrightness {

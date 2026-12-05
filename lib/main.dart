@@ -1,4 +1,5 @@
 import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -25,6 +26,12 @@ Future<void> main() async {
   } else {
     try {
       await Firebase.initializeApp();
+
+      // Cache pembacaan terakhir agar Dashboard masih punya data tersimpan
+      // saat ponsel kehilangan koneksi (varian "Koneksi terputus").
+      final database = FirebaseDatabase.instance;
+      database.setPersistenceEnabled(true);
+      await database.ref('realtime').keepSynced(true);
     } catch (error, stackTrace) {
       startupError = error;
       debugPrint('TERRA: gagal menginisialisasi Firebase: $error');
