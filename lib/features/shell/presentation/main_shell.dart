@@ -4,7 +4,7 @@ import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
-import '../../history/presentation/history_placeholder.dart';
+import '../../history/presentation/history_screen.dart';
 import 'widgets/terra_bottom_nav.dart';
 
 /// Kerangka navigasi utama setelah pengguna masuk.
@@ -33,7 +33,7 @@ class _MainShellState extends State<MainShell> {
         index: _index,
         children: [
           DashboardScreen(user: widget.user),
-          HistoryPlaceholder(user: widget.user),
+          HistoryScreen(user: widget.user),
           AboutScreen(user: widget.user),
         ],
       ),

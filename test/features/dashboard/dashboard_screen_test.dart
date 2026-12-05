@@ -10,10 +10,12 @@ import 'package:terra/features/dashboard/presentation/widgets/dashboard_header.d
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_metric_grid.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
+import 'package:terra/features/history/providers/history_providers.dart';
 import 'package:terra/features/shell/presentation/main_shell.dart';
 
 import '../../support/dashboard_fixtures.dart';
 import '../../support/fake_dashboard_repository.dart';
+import '../../support/fake_history_repository.dart';
 
 final _user = MockAuthRepository.mockUser;
 
@@ -282,12 +284,15 @@ void main() {
     final repository = FakeDashboardRepository(
       telemetry: telemetryFor(TerraStatus.aman),
     );
+    final historyRepository = FakeHistoryRepository(initialEntries: const []);
     addTearDown(repository.dispose);
+    addTearDown(historyRepository.dispose);
 
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
           dashboardRepositoryProvider.overrideWithValue(repository),
+          historyRepositoryProvider.overrideWithValue(historyRepository),
           clockProvider.overrideWithValue(() => dashboardTestNow),
         ],
         child: MaterialApp(
