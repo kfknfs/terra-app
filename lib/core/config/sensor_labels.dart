@@ -6,7 +6,6 @@
 abstract final class SensorLabels {
   static const String node = 'Node-01 · Miniatur Lereng';
   static const String tilt = 'ADXL345';
-  static const String mpu = 'MPU-6050';
   static const String adxl = 'ADXL345';
   static const String moisture = 'Soil v1.2';
   static const String vibration = 'ADXL345';

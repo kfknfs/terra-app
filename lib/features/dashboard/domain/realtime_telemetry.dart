@@ -7,7 +7,7 @@ import '../../../core/config/threshold_config.dart';
 import 'terra_status.dart';
 
 /// Warna LED aktuator yang dilaporkan node.
-enum TerraLed { hijau, kuning, merah, mati }
+enum TerraLed { biru, kuning, merah, mati }
 
 /// Satu pembacaan node `/realtime`.
 ///
@@ -22,19 +22,13 @@ class RealtimeTelemetry {
     this.pitch,
     this.moisture,
     this.soilRawAdc,
-    this.vibration,
     this.vibrationDelta,
-    this.airTemp,
-    this.airHumidity,
+    this.legacyVibration,
     this.ledBlue,
     this.ledYellow,
     this.ledRed,
     this.buzzerActive,
     this.timestamp,
-    this.mpuRoll,
-    this.mpuPitch,
-    this.adxlRoll,
-    this.adxlPitch,
   });
 
   final TerraStatus? status;
@@ -43,14 +37,12 @@ class RealtimeTelemetry {
   final double? moisture;
   final int? soilRawAdc;
 
-  /// Field lama bertipe 0/1, atau intensitas g pada firmware terbaru.
-  final double? vibration;
-
-  /// Intensitas getaran (g) dari ADXL345. Diprioritaskan untuk tampilan.
+  /// Intensitas getaran (g) dari ADXL345.
   final double? vibrationDelta;
 
-  final double? airTemp;
-  final double? airHumidity;
+  /// Cadangan read-only untuk field lama `vibration` (0/1 atau g).
+  final double? legacyVibration;
+
   final int? ledBlue;
   final int? ledYellow;
   final int? ledRed;
@@ -59,13 +51,10 @@ class RealtimeTelemetry {
   /// Epoch milidetik dari server RTDB.
   final int? timestamp;
 
-  /// Field opsional untuk monitoring per sensor (Catatan Developer).
-  final double? mpuRoll;
-  final double? mpuPitch;
-  final double? adxlRoll;
-  final double? adxlPitch;
-
   /// Membaca map dari Firebase secara defensif.
+  ///
+  /// Field lama atau field tak dikenal (seperti `air_temp` / `mpu_roll`)
+  /// diabaikan tanpa error.
   factory RealtimeTelemetry.fromMap(Map<Object?, Object?> map) {
     return RealtimeTelemetry(
       status: TerraStatus.parse(map['status']),
@@ -73,19 +62,13 @@ class RealtimeTelemetry {
       pitch: _asDouble(map['pitch']),
       moisture: _asDouble(map['moisture']),
       soilRawAdc: _asInt(map['soil_raw_adc']),
-      vibration: _asDouble(map['vibration']),
       vibrationDelta: _asDouble(map['vibration_delta']),
-      airTemp: _asDouble(map['air_temp']),
-      airHumidity: _asDouble(map['air_humidity']),
+      legacyVibration: _asDouble(map['vibration']),
       ledBlue: _asFlag(map['led_blue']),
       ledYellow: _asFlag(map['led_yellow']),
       ledRed: _asFlag(map['led_red']),
       buzzerActive: _asFlag(map['buzzer_active']),
       timestamp: _asInt(map['timestamp']),
-      mpuRoll: _asDouble(map['mpu_roll']),
-      mpuPitch: _asDouble(map['mpu_pitch']),
-      adxlRoll: _asDouble(map['adxl_roll']),
-      adxlPitch: _asDouble(map['adxl_pitch']),
     );
   }
 
@@ -123,7 +106,7 @@ class RealtimeTelemetry {
     if (delta != null) {
       return delta;
     }
-    final raw = vibration;
+    final raw = legacyVibration;
     if (raw == null) {
       return null;
     }
@@ -134,7 +117,7 @@ class RealtimeTelemetry {
   }
 
   bool get vibrationDetected {
-    final raw = vibration;
+    final raw = legacyVibration;
     if (raw != null && raw != 0) {
       return true;
     }
@@ -149,7 +132,7 @@ class RealtimeTelemetry {
       return TerraLed.kuning;
     }
     if (ledBlue == 1) {
-      return TerraLed.hijau;
+      return TerraLed.biru;
     }
     if (ledRed == null && ledYellow == null && ledBlue == null) {
       return null;
@@ -159,7 +142,7 @@ class RealtimeTelemetry {
 
   String? get ledLabel {
     return switch (ledState) {
-      TerraLed.hijau => SensorLabels.ledAman,
+      TerraLed.biru => SensorLabels.ledAman,
       TerraLed.kuning => SensorLabels.ledWaspada,
       TerraLed.merah => SensorLabels.ledBahaya,
       TerraLed.mati => SensorLabels.ledMati,
@@ -182,7 +165,7 @@ class RealtimeTelemetry {
     };
   }
 
-  /// Map untuk pengujian dan data mock.
+  /// Map sesuai kontrak final `/realtime` untuk pengujian dan data mock.
   Map<String, Object?> toMap() {
     return {
       'status': status?.label,
@@ -190,19 +173,12 @@ class RealtimeTelemetry {
       'pitch': pitch,
       'moisture': moisture,
       'soil_raw_adc': soilRawAdc,
-      'vibration': vibration,
       'vibration_delta': vibrationDelta,
-      'air_temp': airTemp,
-      'air_humidity': airHumidity,
       'led_blue': ledBlue,
       'led_yellow': ledYellow,
       'led_red': ledRed,
       'buzzer_active': buzzerActive,
       'timestamp': timestamp,
-      'mpu_roll': mpuRoll,
-      'mpu_pitch': mpuPitch,
-      'adxl_roll': adxlRoll,
-      'adxl_pitch': adxlPitch,
     };
   }
 }

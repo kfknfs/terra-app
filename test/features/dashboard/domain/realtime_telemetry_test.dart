@@ -7,17 +7,14 @@ import 'package:terra/features/dashboard/presentation/dashboard_style.dart';
 
 void main() {
   group('RealtimeTelemetry.fromMap', () {
-    test('menerima angka int maupun double', () {
+    test('menerima angka int maupun double sesuai kontrak final RTDB', () {
       final telemetry = RealtimeTelemetry.fromMap({
         'status': 'AMAN',
         'roll': -2,
         'pitch': 12.6,
         'moisture': 45,
         'soil_raw_adc': 515,
-        'vibration': 0,
         'vibration_delta': 0.02,
-        'air_temp': 28,
-        'air_humidity': 65.5,
         'led_blue': 1,
         'led_yellow': 0,
         'led_red': 0,
@@ -31,9 +28,33 @@ void main() {
       expect(telemetry.moisture, 45.0);
       expect(telemetry.soilRawAdc, 515);
       expect(telemetry.vibrationDelta, 0.02);
-      expect(telemetry.airTemp, 28.0);
-      expect(telemetry.airHumidity, 65.5);
+      expect(telemetry.vibrationGrams, 0.02);
       expect(telemetry.hasReading, isTrue);
+    });
+
+    test('field lama seperti air_temp, air_humidity, dan mpu_roll diabaikan aman', () {
+      final telemetry = RealtimeTelemetry.fromMap({
+        'status': 'AMAN',
+        'roll': -2.3,
+        'pitch': 12.6,
+        'air_temp': 28,
+        'air_humidity': 65.5,
+        'mpu_roll': -2.1,
+        'mpu_pitch': 12.4,
+        'adxl_roll': -2.5,
+        'adxl_pitch': 12.8,
+        'timestamp': 1700000000000,
+      });
+
+      final serialized = telemetry.toMap();
+      expect(telemetry.status, TerraStatus.aman);
+      expect(telemetry.roll, -2.3);
+      expect(telemetry.pitch, 12.6);
+      expect(serialized.containsKey('air_temp'), isFalse);
+      expect(serialized.containsKey('air_humidity'), isFalse);
+      expect(serialized.containsKey('mpu_roll'), isFalse);
+      expect(serialized.containsKey('adxl_roll'), isFalse);
+      expect(serialized.containsKey('vibration'), isFalse);
     });
 
     test('field hilang, null, dan nilai tak hingga tidak membuat crash', () {
@@ -113,7 +134,7 @@ void main() {
       expect(grams.vibrationGrams, 0.46);
     });
 
-    test('LED memilih merah, kuning, hijau, lalu mati', () {
+    test('LED memilih merah, kuning, biru, lalu mati', () {
       expect(
         RealtimeTelemetry.fromMap({'led_red': 1, 'led_yellow': 1}).ledState,
         TerraLed.merah,
@@ -124,7 +145,7 @@ void main() {
       );
       expect(
         RealtimeTelemetry.fromMap({'led_blue': 1}).ledState,
-        TerraLed.hijau,
+        TerraLed.biru,
       );
       expect(
         RealtimeTelemetry.fromMap({'led_blue': 0, 'led_yellow': 0}).ledState,
@@ -156,11 +177,11 @@ void main() {
       expect(SensorLabels.tilt, 'ADXL345');
       expect(SensorLabels.vibration, 'ADXL345');
       expect(
-        dashboardLedColor(TerraPalette.dark, TerraLed.hijau),
+        dashboardLedColor(TerraPalette.dark, TerraLed.biru),
         TerraPalette.dark.accent,
       );
       expect(
-        dashboardLedColor(TerraPalette.light, TerraLed.hijau),
+        dashboardLedColor(TerraPalette.light, TerraLed.biru),
         TerraPalette.light.accent,
       );
     });
@@ -172,13 +193,13 @@ void main() {
       roll: 14.2,
       pitch: 34.8,
       moisture: 83.1,
-      vibration: 0.46,
+      soilRawAdc: 629,
       vibrationDelta: 0.46,
+      ledBlue: 0,
+      ledYellow: 0,
+      ledRed: 1,
+      buzzerActive: 1,
       timestamp: 1700000000000,
-      mpuRoll: 14.0,
-      mpuPitch: 34.6,
-      adxlRoll: 14.4,
-      adxlPitch: 35.0,
     );
 
     final salinan = RealtimeTelemetry.fromMap(asli.toMap());
@@ -187,9 +208,10 @@ void main() {
     expect(salinan.roll, asli.roll);
     expect(salinan.pitch, asli.pitch);
     expect(salinan.moisture, asli.moisture);
+    expect(salinan.soilRawAdc, asli.soilRawAdc);
     expect(salinan.vibrationDelta, asli.vibrationDelta);
+    expect(salinan.ledRed, asli.ledRed);
+    expect(salinan.buzzerActive, asli.buzzerActive);
     expect(salinan.timestamp, asli.timestamp);
-    expect(salinan.mpuRoll, asli.mpuRoll);
-    expect(salinan.adxlPitch, asli.adxlPitch);
   });
 }

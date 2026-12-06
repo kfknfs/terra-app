@@ -18,8 +18,8 @@ class HistoryEntry {
     this.roll,
     this.pitch,
     this.moisture,
-    this.vibration,
     this.vibrationDelta,
+    this.legacyVibration,
     this.timestamp,
   });
 
@@ -31,11 +31,11 @@ class HistoryEntry {
   final double? pitch;
   final double? moisture;
 
-  /// Field lama 0/1 atau intensitas getaran (g) pada firmware terbaru.
-  final double? vibration;
-
-  /// Intensitas getaran (g) opsional dari ADXL345. Diprioritaskan bila ada.
+  /// Intensitas getaran (g) dari ADXL345 (`vibration_delta`).
   final double? vibrationDelta;
+
+  /// Cadangan read-only untuk entri lama berfield `vibration` (0/1 atau g).
+  final double? legacyVibration;
 
   /// Epoch milidetik dari server RTDB.
   final int? timestamp;
@@ -62,8 +62,8 @@ class HistoryEntry {
       roll: _asDouble(map['roll']),
       pitch: _asDouble(map['pitch']),
       moisture: _asDouble(map['moisture']),
-      vibration: _asDouble(map['vibration']),
       vibrationDelta: _asDouble(map['vibration_delta']),
+      legacyVibration: _asDouble(map['vibration']),
       timestamp: _asInt(map['timestamp']),
     );
   }
@@ -94,7 +94,7 @@ class HistoryEntry {
     if (delta != null) {
       return delta;
     }
-    final raw = vibration;
+    final raw = legacyVibration;
     if (raw == null) {
       return null;
     }
@@ -112,7 +112,6 @@ class HistoryEntry {
       'roll': roll,
       'pitch': pitch,
       'moisture': moisture,
-      'vibration': vibration,
       'vibration_delta': vibrationDelta,
       'timestamp': timestamp,
     };

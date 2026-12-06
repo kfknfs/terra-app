@@ -23,7 +23,7 @@ class DashboardFooterInfo extends StatelessWidget {
       _ when condition.isLive => formatRelative(state.dataAge),
       _ when condition.isStale => formatRelative(state.dataAge),
       _ when condition.isOffline => 'Data tersimpan',
-      _ => 'Menunggu pembacaan',
+      _ => 'Menunggu data',
     };
     final subColor = switch (condition) {
       _ when condition.isLive => condition.textColor(palette),
@@ -128,6 +128,7 @@ class _FooterCard extends StatelessWidget {
                     height: 1.1,
                     fontWeight: FontWeight.w700,
                     color: palette.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 if (subLabel != null) ...[

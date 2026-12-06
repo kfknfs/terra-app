@@ -24,17 +24,12 @@ RealtimeTelemetry _pembacaan() {
     roll: -2.3,
     pitch: 12.6,
     moisture: 45.2,
-    vibration: 0.02,
     vibrationDelta: 0.02,
     ledBlue: 1,
     ledYellow: 0,
     ledRed: 0,
     buzzerActive: 0,
     timestamp: _now.millisecondsSinceEpoch,
-    mpuRoll: -2.1,
-    mpuPitch: 12.4,
-    adxlRoll: -2.5,
-    adxlPitch: 12.8,
   );
 }
 

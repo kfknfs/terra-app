@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/config/sensor_labels.dart';
 import '../../../../core/theme/terra_palette.dart';
 import 'dashboard_card.dart';
 
@@ -35,19 +36,19 @@ class DashboardConnectionCard extends StatelessWidget {
           ),
           const SizedBox(height: 10),
           _ConnectionRow(
-            label: 'MPU-6050 + ADXL345 (kemiringan)',
+            label: '${SensorLabels.tilt} (kemiringan)',
             value: 'Belum ada data',
             color: palette.textMuted,
           ),
           const SizedBox(height: 10),
           _ConnectionRow(
-            label: 'ADXL345 (getaran)',
+            label: '${SensorLabels.vibration} (getaran)',
             value: 'Belum ada data',
             color: palette.textMuted,
           ),
           const SizedBox(height: 10),
           _ConnectionRow(
-            label: 'Soil moisture',
+            label: '${SensorLabels.moisture} (kelembapan)',
             value: 'Belum ada data',
             color: palette.textMuted,
           ),
