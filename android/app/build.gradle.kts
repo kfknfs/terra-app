@@ -7,7 +7,9 @@ plugins {
 
 android {
     namespace = "com.aphelion.terra"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications ^23.0.4 dan androidx.core:core:1.19.0
+    // mensyaratkan compileSdk >= 37 (targetSdk tetap mengikuti Flutter).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
