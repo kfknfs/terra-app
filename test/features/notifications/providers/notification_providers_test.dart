@@ -1,0 +1,212 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/features/auth/data/mock_auth_repository.dart';
+import 'package:terra/features/dashboard/domain/terra_status.dart';
+import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
+import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/local_notification_gateway.dart';
+import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
+import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/shell/presentation/main_shell.dart';
+
+import '../../../support/dashboard_fixtures.dart';
+import '../../../support/fake_dashboard_repository.dart';
+import '../../../support/fake_history_repository.dart';
+
+class FakeLocalNotificationGateway implements LocalNotificationGateway {
+  FakeLocalNotificationGateway({
+    this.throwOnRequest = false,
+    this.throwOnShow = false,
+  });
+
+  final bool throwOnRequest;
+  final bool throwOnShow;
+
+  int initializeCount = 0;
+  int requestPermissionCount = 0;
+  final List<StatusAlertNotification> alerts = [];
+
+  @override
+  Future<void> initialize() async {
+    initializeCount++;
+  }
+
+  @override
+  Future<bool?> requestPermission() async {
+    requestPermissionCount++;
+    if (throwOnRequest) {
+      throw StateError('izin gagal');
+    }
+    return true;
+  }
+
+  @override
+  Future<void> showStatusAlert(StatusAlertNotification alert) async {
+    if (throwOnShow) {
+      throw StateError('tampil notifikasi gagal');
+    }
+    alerts.add(alert);
+  }
+}
+
+Future<void> _flush() async {
+  for (var i = 0; i < 6; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+}
+
+void main() {
+  test('meminta izin sekali dan mengirim notifikasi tepat pada perubahan WASPADA dan BAHAYA', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway();
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+    });
+
+    final subscription = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
+
+    await _flush();
+    expect(gateway.requestPermissionCount, 1);
+    expect(gateway.alerts, isEmpty);
+
+    repository.emitTelemetry(
+      telemetryFor(TerraStatus.waspada, at: now),
+    );
+    await _flush();
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.waspada,
+        at: now.add(const Duration(seconds: 1)),
+      ),
+    );
+    await _flush();
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.bahaya,
+        at: now.add(const Duration(seconds: 2)),
+      ),
+    );
+    await _flush();
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.aman,
+        at: now.add(const Duration(seconds: 3)),
+      ),
+    );
+    await _flush();
+
+    expect(gateway.requestPermissionCount, 1);
+    expect(gateway.alerts, hasLength(2));
+    expect(gateway.alerts[0].currentStatus, TerraStatus.waspada);
+    expect(gateway.alerts[1].currentStatus, TerraStatus.bahaya);
+  });
+
+  test('error dari requestPermission dan showStatusAlert ditangani aman tanpa crash', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway(
+      throwOnRequest: true,
+      throwOnShow: true,
+    );
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+    });
+
+    final subscription = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(subscription.close);
+
+    await _flush();
+    expect(gateway.requestPermissionCount, 1);
+
+    repository.emitTelemetry(
+      telemetryFor(TerraStatus.bahaya, at: now),
+    );
+    await _flush();
+
+    expect(gateway.alerts, isEmpty);
+  });
+
+  testWidgets('tetap mengirim notifikasi saat pengguna membuka tab Riwayat', (tester) async {
+    final now = dashboardTestNow;
+    final dashboardRepo = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final historyRepo = FakeHistoryRepository(initialEntries: const []);
+    final gateway = FakeLocalNotificationGateway();
+
+    addTearDown(() {
+      dashboardRepo.dispose();
+      historyRepo.dispose();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardRepositoryProvider.overrideWithValue(dashboardRepo),
+          historyRepositoryProvider.overrideWithValue(historyRepo),
+          clockProvider.overrideWithValue(() => now),
+          localNotificationGatewayProvider.overrideWithValue(gateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const MainShell(user: MockAuthRepository.mockUser),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    await tester.tap(find.text('Riwayat'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    dashboardRepo.emitTelemetry(
+      telemetryFor(TerraStatus.bahaya, at: now),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    expect(gateway.requestPermissionCount, 1);
+    expect(gateway.alerts, hasLength(1));
+    expect(gateway.alerts.single.previousStatus, TerraStatus.aman);
+    expect(gateway.alerts.single.currentStatus, TerraStatus.bahaya);
+  });
+}
