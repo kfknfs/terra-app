@@ -7,6 +7,7 @@ import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/presentation/dashboard_screen.dart';
+import 'package:terra/features/dashboard/presentation/widgets/dashboard_air_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_connection_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_hero.dart';
@@ -238,17 +239,20 @@ void main() {
 
             if (scenario.isLive) {
               expect(await _scrollUntilText(tester, 'Sensor Getaran'), isTrue);
+              expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
               expect(await _scrollUntilText(tester, 'Arti Status'), isTrue);
               expect(find.text('Coba sambungkan lagi'), findsNothing);
             } else if (scenario.isWaiting) {
               expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
               expect(await _scrollUntilText(tester, 'Arti Status'), isTrue);
               expect(find.text('Sensor Getaran'), findsNothing);
+              expect(find.text('Kondisi Udara'), findsNothing);
             } else {
               expect(
                 await _scrollUntilText(tester, 'Sensor Kemiringan'),
                 isTrue,
               );
+              expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
               await _scrollToBottom(tester);
               expect(find.text('Arti Status'), findsNothing);
               expect(find.text('Sensor Getaran'), findsNothing);
@@ -394,7 +398,7 @@ void main() {
     expect(find.textContaining('rata-rata'), findsNothing);
   });
 
-  testWidgets('data usang memakai label Kelembapan tanah terakhir', (
+  testWidgets('data usang memakai label Kadar air tanah terakhir', (
     tester,
   ) async {
     _setSize(tester, const Size(360, 640));
@@ -411,11 +415,8 @@ void main() {
     );
     await _pumpDashboard(tester);
 
-    expect(
-      await _scrollUntilText(tester, 'Kelembapan tanah terakhir (Soil v1.2)'),
-      isTrue,
-    );
-    expect(find.text('Kelembapan tanah terkini (Soil v1.2)'), findsNothing);
+    expect(await _scrollUntilText(tester, 'Kadar air tanah terakhir'), isTrue);
+    expect(find.text('Kadar air tanah'), findsNothing);
   });
 
   testWidgets('koneksi terputus tanpa data tersimpan tidak menampilkan (-)', (
@@ -460,5 +461,60 @@ void main() {
       findsOneWidget,
     );
     expect(find.textContaining('MPU-6050'), findsNothing);
+  });
+
+  testWidgets('Kondisi Udara menampilkan suhu dan kelembapan udara DHT22', (
+    tester,
+  ) async {
+    for (final theme in [AppTheme.dark, AppTheme.light]) {
+      _setSize(tester, const Size(360, 640));
+      final repository = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman),
+      );
+      addTearDown(repository.dispose);
+
+      await tester.pumpWidget(
+        _dashboardApp(repository: repository, theme: theme),
+      );
+      await _pumpDashboard(tester);
+
+      expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
+      final airCard = find.byType(DashboardAirCard);
+      expect(airCard, findsOneWidget);
+      expect(
+        find.descendant(of: airCard, matching: find.text('DHT22')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: airCard, matching: find.text('28,4°C')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: airCard, matching: find.text('71% RH')),
+        findsOneWidget,
+      );
+    }
+
+    _setSize(tester, const Size(360, 640));
+    final nullAirRepo = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry(
+        status: TerraStatus.aman,
+        roll: -2.3,
+        pitch: 12.6,
+        moisture: 45.2,
+        vibrationDelta: 0.02,
+        timestamp: dashboardTestNow.millisecondsSinceEpoch,
+      ),
+    );
+    addTearDown(nullAirRepo.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: nullAirRepo, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
+    final airCard = find.byType(DashboardAirCard);
+    expect(find.descendant(of: airCard, matching: find.text('-')), findsNWidgets(2));
   });
 }

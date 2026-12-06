@@ -20,6 +20,11 @@ void main() {
       expect(formatAngle(12.6), '12,6°');
       expect(formatPercent(45.2), '45,2%');
       expect(formatGram(0.02), '0,02 g');
+      expect(formatTemperature(28.4), '28,4°C');
+      expect(formatTemperature(null), '-');
+      expect(formatRelativeHumidity(71.0), '71% RH');
+      expect(formatRelativeHumidity(71.4), '71,4% RH');
+      expect(formatRelativeHumidity(null), '-');
     });
   });
 
