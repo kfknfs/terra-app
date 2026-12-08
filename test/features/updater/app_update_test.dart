@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/features/about/domain/app_changelog.dart';
 import 'package:terra/features/updater/domain/app_update_gateway.dart';
 import 'package:terra/features/updater/domain/app_update_info.dart';
 import 'package:terra/features/updater/presentation/app_update_dialog.dart';
@@ -182,7 +183,10 @@ void main() {
     );
 
     expect(find.text('Pembaruan TERRA Tersedia'), findsOneWidget);
-    expect(find.text('v1.1.0 -> v1.2.0 (Build 3)'), findsOneWidget);
+    expect(
+      find.text('${AppVersionMeta.displayVersion} -> v1.2.0 (Build 3)'),
+      findsOneWidget,
+    );
     expect(find.text('Maskot Geo baru'), findsOneWidget);
     expect(find.text('Unduh & Pasang'), findsOneWidget);
     expect(find.text('Nanti'), findsOneWidget);

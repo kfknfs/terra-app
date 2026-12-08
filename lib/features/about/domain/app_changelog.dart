@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.1.0';
-  static const int buildNumber = 2;
+  static const String versionName = '1.1.1';
+  static const int buildNumber = 3;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,19 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.1.1',
+    buildNumber: 3,
+    dateLabel: '8 Des 2026',
+    title: 'Hardening Produksi, Motion 60/120fps & Draf AI',
+    changes: [
+      'Splash Android 12+ serasi tema dan skala teks adaptif layar sempit 360dp.',
+      'Animasi transisi halus tanpa Opacity saveLayer, TickerMode tab aktif, dan cache decode aset.',
+      'Pemulihan draf pesan Asisten AI (TTL 24 jam) serta perataan kartu Geo.',
+      'Toggle pemantauan latar anti-race, anti-double-tap keluar, dan target sentuh >= 44dp.',
+      'Sanitasi pesan error pembaruan & startup agar ramah pengguna.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.1.0',
     buildNumber: 2,

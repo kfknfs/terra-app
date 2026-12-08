@@ -208,7 +208,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
 
-    expect(find.text('v1.1.0'), findsAtLeastNWidgets(1));
+    expect(find.text('v1.1.1'), findsAtLeastNWidgets(1));
 
     await tester.scrollUntilVisible(find.text('Periksa Pembaruan'), 300);
     await tester.ensureVisible(find.text('Periksa Pembaruan'));
