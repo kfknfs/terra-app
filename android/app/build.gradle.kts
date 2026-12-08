@@ -7,16 +7,20 @@ plugins {
 
 android {
     namespace = "com.aphelion.terra"
-    compileSdk = flutter.compileSdkVersion
+    // flutter_local_notifications ^23.0.4 dan androidx.core:core:1.19.0
+    // mensyaratkan compileSdk >= 37 (targetSdk tetap mengikuti Flutter).
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
     defaultConfig {
         applicationId = "com.aphelion.terra"
+        multiDexEnabled = true
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
@@ -46,4 +50,8 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.1.4")
 }

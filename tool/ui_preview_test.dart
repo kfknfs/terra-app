@@ -12,7 +12,9 @@ import 'package:terra/features/about/presentation/about_screen.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/presentation/login_screen.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
+import 'package:terra/features/dashboard/domain/dashboard_condition.dart';
 import 'package:terra/features/dashboard/domain/dashboard_repository.dart';
+import 'package:terra/features/dashboard/domain/dashboard_view_state.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/presentation/dashboard_screen.dart';
@@ -20,6 +22,7 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
@@ -216,6 +219,7 @@ Widget _shellPreviewApp({
   MockAuthRepository? authRepository,
   MockHistoryRepository? historyRepository,
   ThemeModeStorage? themeModeStorage,
+  StatusAlertNotification? notificationOverlay,
 }) {
   return ProviderScope(
     overrides: [
@@ -234,7 +238,7 @@ Widget _shellPreviewApp({
       home: Builder(
         builder: (context) {
           final palette = TerraPalette.of(context);
-          return Scaffold(
+          final scaffold = Scaffold(
             backgroundColor: palette.background,
             body: body,
             bottomNavigationBar: TerraBottomNavigationBar(
@@ -242,10 +246,291 @@ Widget _shellPreviewApp({
               onChanged: (_) {},
             ),
           );
+          if (notificationOverlay == null) {
+            return scaffold;
+          }
+          return _withNotificationOverlay(scaffold, notificationOverlay);
         },
       ),
     ),
   );
+}
+
+StatusAlertNotification _buildNotificationAlert(
+  TerraStatus from,
+  TerraStatus to,
+) {
+  final tracker = StatusAlertTracker();
+  DashboardViewState liveFor(TerraStatus status) => DashboardViewState(
+    condition: switch (status) {
+      TerraStatus.aman => DashboardCondition.aman,
+      TerraStatus.waspada => DashboardCondition.waspada,
+      TerraStatus.bahaya => DashboardCondition.bahaya,
+    },
+    serverNow: _previewNow,
+    telemetry: _StaticDashboardRepository._readingFor(
+      status,
+      _previewNow,
+      phase: 0,
+    ),
+  );
+
+  tracker.evaluate(liveFor(from));
+  return tracker.evaluate(liveFor(to))!;
+}
+
+Widget _withNotificationOverlay(Widget screen, StatusAlertNotification alert) {
+  return Stack(
+    children: [
+      screen,
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        height: 235,
+        child: IgnorePointer(
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Colors.black.withValues(alpha: 0.72),
+                  Colors.black.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+      Positioned(
+        top: 0,
+        left: 0,
+        right: 0,
+        child: _AndroidNotificationOverlay(alert: alert),
+      ),
+    ],
+  );
+}
+
+class _AndroidNotificationOverlay extends StatelessWidget {
+  const _AndroidNotificationOverlay({required this.alert});
+
+  final StatusAlertNotification alert;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDanger = alert.currentStatus == TerraStatus.bahaya;
+    final accent = isDanger ? const Color(0xFFE11D48) : const Color(0xFFD97706);
+
+    return Material(
+      type: MaterialType.transparency,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Row(
+                children: [
+                  const Text(
+                    '14:32',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFF1F5F9),
+                    ),
+                  ),
+                  const Spacer(),
+                  const Icon(
+                    Icons.signal_cellular_alt_rounded,
+                    size: 13,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.wifi_rounded,
+                    size: 13,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.battery_5_bar_rounded,
+                    size: 14,
+                    color: Color(0xFFE2E8F0),
+                  ),
+                  const SizedBox(width: 3),
+                  const Text(
+                    '92%',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: Color(0xFFE2E8F0),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
+              decoration: BoxDecoration(
+                color: const Color(0xFF182235),
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(
+                  color: accent.withValues(alpha: 0.55),
+                  width: 1.2,
+                ),
+                boxShadow: [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: 0.48),
+                    blurRadius: 18,
+                    offset: const Offset(0, 8),
+                  ),
+                ],
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Image.asset(
+                          'assets/images/Logo.png',
+                          width: 20,
+                          height: 20,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'TERRA · Peringatan Status Lereng · baru saja',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: Color(0xFF94A3B8),
+                          ),
+                        ),
+                      ),
+                      const Icon(
+                        Icons.keyboard_arrow_up_rounded,
+                        size: 18,
+                        color: Color(0xFF94A3B8),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 9),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          color: accent.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        child: Icon(
+                          isDanger
+                              ? Icons.error_outline_rounded
+                              : Icons.warning_amber_rounded,
+                          size: 20,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              alert.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                fontSize: 13.5,
+                                height: 1.2,
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFFF8FAFC),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              alert.body,
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                height: 1.4,
+                                color: Color(0xFFCBD5E1),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      _NotifMetaChip(
+                        label: 'Channel: terra_status_alerts',
+                        accent: accent,
+                      ),
+                      _NotifMetaChip(
+                        label: 'ID #${alert.id}',
+                        accent: accent,
+                      ),
+                      _NotifMetaChip(
+                        label: 'Importance.max',
+                        accent: accent,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NotifMetaChip extends StatelessWidget {
+  const _NotifMetaChip({required this.label, required this.accent});
+
+  final String label;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        color: accent.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: accent.withValues(alpha: 0.32)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 9.5,
+          height: 1,
+          fontWeight: FontWeight.w600,
+          color: Color.lerp(accent, Colors.white, 0.35),
+        ),
+      ),
+    );
+  }
 }
 
 void main() {
@@ -526,6 +811,86 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/login_light.png'),
+    );
+  });
+
+  testWidgets('render preview Notifikasi WASPADA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        notificationOverlay: _buildNotificationAlert(
+          TerraStatus.aman,
+          TerraStatus.waspada,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/notif_waspada_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Notifikasi BAHAYA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        notificationOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/notif_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Notifikasi Lintas Tab Riwayat (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+    final histRepo = MockHistoryRepository(anchor: _previewNow);
+    addTearDown(histRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 1,
+        body: const HistoryScreen(user: user),
+        dashboardRepository: dashRepo,
+        historyRepository: histRepo,
+        notificationOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/notif_riwayat_bahaya_dark.png'),
     );
   });
 }

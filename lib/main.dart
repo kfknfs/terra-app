@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/notifications/data/flutter_local_notification_gateway.dart';
+import 'features/notifications/providers/notification_providers.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -44,9 +46,15 @@ Future<void> main() async {
     }
   }
 
+  final notificationGateway = FlutterLocalNotificationGateway();
+  await notificationGateway.initialize();
+
   runApp(
     ProviderScope(
-      overrides: [themeModeStorageProvider.overrideWithValue(themeModeStorage)],
+      overrides: [
+        themeModeStorageProvider.overrideWithValue(themeModeStorage),
+        localNotificationGatewayProvider.overrideWithValue(notificationGateway),
+      ],
       child: TerraApp(startupError: startupError),
     ),
   );
