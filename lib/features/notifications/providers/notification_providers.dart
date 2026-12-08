@@ -7,6 +7,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/domain/dashboard_view_state.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../data/audio_player_alarm_sound_gateway.dart';
+import '../domain/alarm_sound_gateway.dart';
 import '../domain/background_monitor_gateway.dart';
 import '../domain/local_notification_gateway.dart';
 import '../domain/status_alert_tracker.dart';
@@ -77,6 +79,20 @@ class ActiveAlarmAlertNotifier extends Notifier<StatusAlertNotification?> {
 final localNotificationGatewayProvider = Provider<LocalNotificationGateway>(
   (ref) => const NoopLocalNotificationGateway(),
 );
+
+/// Gateway suara peringatan in-app (WASPADA/BAHAYA).
+///
+/// Default memakai implementasi `audioplayers`. Pada unit/widget test maupun
+/// pratinjau UI, provider ini sebaiknya di-override dengan
+/// [NoopAlarmSoundGateway] agar tidak menyentuh plugin native.
+final alarmSoundGatewayProvider = Provider<AlarmSoundGateway>((ref) {
+  final gateway = AudioPlayerAlarmSoundGateway();
+  ref.onDispose(() {
+    // Dispose asinkron; provider tidak menunggu agar pembuangan tetap ringan.
+    unawaited(gateway.dispose());
+  });
+  return gateway;
+});
 
 /// Gateway pemantauan latar native Android. Di-override pada `main.dart`.
 final backgroundMonitorGatewayProvider = Provider<BackgroundMonitorGateway>(

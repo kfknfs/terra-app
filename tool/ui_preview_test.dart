@@ -23,6 +23,7 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
@@ -264,6 +265,9 @@ Widget _shellPreviewApp({
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,
         ),
+      alarmSoundGatewayProvider.overrideWithValue(
+        const NoopAlarmSoundGateway(),
+      ),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
