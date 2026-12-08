@@ -3,6 +3,8 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Izin notifikasi lokal pada Android 13 (API 33) ke atas. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Izin getar untuk notifikasi dan peringatan darurat di Android. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
 
     <application
         android:label="TERRA"

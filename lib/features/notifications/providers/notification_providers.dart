@@ -33,6 +33,17 @@ class ActiveAlarmAlertNotifier extends Notifier<StatusAlertNotification?> {
     state = alert;
   }
 
+  /// Menyegarkan angka sensor dan status aktuator di dialog yang terbuka.
+  void refreshTelemetry(DashboardViewState viewState) {
+    final current = state;
+    if (current == null ||
+        !viewState.condition.isLive ||
+        viewState.condition.status != current.currentStatus) {
+      return;
+    }
+    state = current.copyWithTelemetry(viewState);
+  }
+
   void dismiss() {
     state = null;
   }
@@ -50,30 +61,60 @@ final statusAlertCoordinatorProvider =
       final gateway = ref.watch(localNotificationGatewayProvider);
       final activeAlarm = ref.watch(activeAlarmAlertProvider.notifier);
       final tracker = StatusAlertTracker();
+      var disposed = false;
 
       unawaited(_requestPermissionSafely(gateway));
 
-      // Jadikan pembacaan awal sebagai baseline agar pembukaan awal app tidak
-      // pernah langsung memicu notifikasi atau pop-up alarm.
-      tracker.evaluate(ref.read(dashboardViewModelProvider));
+      // Evaluasi kondisi awal: notifikasi tray tidak pernah dikirim saat app
+      // baru dibuka, tetapi pop-up alarm tetap muncul bila status aktif sudah
+      // WASPADA atau BAHAYA.
+      final initial = tracker.evaluateDetailed(
+        ref.read(dashboardViewModelProvider),
+      );
+      if (initial.popupAlert != null) {
+        Future<void>.microtask(() {
+          if (!disposed) {
+            activeAlarm.show(initial.popupAlert!);
+          }
+        });
+      }
 
       ref.listen<DashboardViewState>(dashboardViewModelProvider, (_, next) {
-        final alert = tracker.evaluate(next);
-        if (alert != null) {
-          activeAlarm.show(alert);
-          unawaited(_showAlertSafely(gateway, alert));
+        final evaluation = tracker.evaluateDetailed(next);
+        if (next.condition.isLive && next.condition.status == TerraStatus.aman) {
+          activeAlarm.dismiss();
+        } else if (evaluation.popupAlert != null) {
+          activeAlarm.show(evaluation.popupAlert!);
+        } else if (next.condition.isLive &&
+            ref.read(activeAlarmAlertProvider)?.currentStatus ==
+                next.condition.status) {
+          activeAlarm.refreshTelemetry(next);
+        }
+
+        final notification = evaluation.systemNotification;
+        if (notification != null) {
+          unawaited(_showAlertSafely(gateway, notification));
         }
       });
 
-      ref.onDispose(tracker.reset);
+      ref.onDispose(() {
+        disposed = true;
+        tracker.reset();
+      });
       return tracker;
     });
 
 Future<void> _defaultAlarmHaptic(TerraStatus status) async {
   try {
     if (status == TerraStatus.bahaya) {
+      await HapticFeedback.vibrate();
+      await Future<void>.delayed(const Duration(milliseconds: 140));
       await HapticFeedback.heavyImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      await HapticFeedback.vibrate();
     } else if (status == TerraStatus.waspada) {
+      await HapticFeedback.mediumImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
       await HapticFeedback.mediumImpact();
     }
   } on Object catch (error) {

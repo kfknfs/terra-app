@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
+import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
@@ -51,9 +53,37 @@ Widget _buildShellApp({
 
 void main() {
   testWidgets(
-    'pembacaan live awal AMAN, WASPADA, dan BAHAYA tidak memunculkan pop-up maupun haptic',
+    'pembacaan live awal AMAN tidak memunculkan pop-up, sedangkan WASPADA dan BAHAYA langsung membuka pop-up status aktif tanpa notif tray',
     (tester) async {
-      for (final status in TerraStatus.values) {
+      final amanRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: dashboardTestNow),
+      );
+      final amanHistory = FakeHistoryRepository(initialEntries: const []);
+      final amanGateway = FakeLocalNotificationGateway();
+      final amanHaptics = <TerraStatus>[];
+
+      await tester.pumpWidget(
+        _buildShellApp(
+          dashboardRepo: amanRepo,
+          historyRepo: amanHistory,
+          gateway: amanGateway,
+          haptics: amanHaptics,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(find.byType(StatusAlarmDialog), findsNothing);
+      expect(amanHaptics, isEmpty);
+      expect(amanGateway.alerts, isEmpty);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      amanRepo.dispose();
+      amanHistory.dispose();
+      amanGateway.dispose();
+
+      for (final status in [TerraStatus.waspada, TerraStatus.bahaya]) {
         final dashboardRepo = FakeDashboardRepository(
           telemetry: telemetryFor(status, at: dashboardTestNow),
         );
@@ -72,14 +102,48 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 50));
 
-        expect(find.byType(StatusAlarmDialog), findsNothing);
-        expect(haptics, isEmpty);
+        final dialogFinder = find.byType(StatusAlarmDialog);
+        expect(dialogFinder, findsOneWidget);
+        final expectedBadge = status == TerraStatus.bahaya
+            ? 'PERINGATAN DARURAT · STATUS AKTIF'
+            : 'PERINGATAN AKTIF · WASPADA';
+        expect(
+          find.descendant(of: dialogFinder, matching: find.text(expectedBadge)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: dialogFinder,
+            matching: find.byIcon(Icons.arrow_forward_rounded),
+          ),
+          findsNothing,
+        );
+        expect(haptics, [status]);
         expect(gateway.alerts, isEmpty);
+
+        await tester.tap(
+          find.descendant(of: dialogFinder, matching: find.text('Saya Mengerti')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(dialogFinder, findsNothing);
+
+        dashboardRepo.emitTelemetry(
+          telemetryFor(
+            status,
+            at: dashboardTestNow.add(const Duration(seconds: 1)),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 50));
+        expect(dialogFinder, findsNothing);
+        expect(haptics, [status]);
 
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         dashboardRepo.dispose();
         historyRepo.dispose();
+        gateway.dispose();
       }
     },
   );
@@ -97,6 +161,7 @@ void main() {
       addTearDown(() {
         dashboardRepo.dispose();
         historyRepo.dispose();
+        gateway.dispose();
       });
 
       await tester.pumpWidget(
@@ -203,6 +268,7 @@ void main() {
       addTearDown(() {
         dashboardRepo.dispose();
         historyRepo.dispose();
+        gateway.dispose();
       });
 
       await tester.pumpWidget(
@@ -298,6 +364,7 @@ void main() {
       addTearDown(() {
         dashboardRepo.dispose();
         historyRepo.dispose();
+        gateway.dispose();
       });
 
       await tester.pumpWidget(
@@ -335,6 +402,199 @@ void main() {
   );
 
   testWidgets(
+    'pembaruan telemetri live menyegarkan nilai dialog tanpa memicu haptic ulang dan memakai warna dot LED akurat',
+    (tester) async {
+      final dashboardRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: dashboardTestNow),
+      );
+      final historyRepo = FakeHistoryRepository(initialEntries: const []);
+      final gateway = FakeLocalNotificationGateway();
+      final haptics = <TerraStatus>[];
+
+      addTearDown(() {
+        dashboardRepo.dispose();
+        historyRepo.dispose();
+        gateway.dispose();
+      });
+
+      await tester.pumpWidget(
+        _buildShellApp(
+          dashboardRepo: dashboardRepo,
+          historyRepo: historyRepo,
+          gateway: gateway,
+          haptics: haptics,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      dashboardRepo.emitTelemetry(
+        RealtimeTelemetry(
+          status: TerraStatus.bahaya,
+          roll: 14.2,
+          pitch: 34.8,
+          moisture: 83.1,
+          vibrationDelta: 0.46,
+          ledBlue: 1,
+          ledYellow: 0,
+          ledRed: 0,
+          buzzerActive: 0,
+          timestamp: dashboardTestNow.millisecondsSinceEpoch,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      final dialogFinder = find.byType(StatusAlarmDialog);
+      expect(dialogFinder, findsOneWidget);
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('34,8°')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('LED Biru')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('Buzzer: Mati')),
+        findsOneWidget,
+      );
+      expect(haptics, [TerraStatus.bahaya]);
+
+      expect(
+        _pillDotColor(tester, dialogFinder, 'LED Biru'),
+        TerraPalette.dark.accent,
+      );
+      expect(
+        _pillDotColor(tester, dialogFinder, 'Buzzer: Mati'),
+        TerraPalette.dark.dashboard.ledOff,
+      );
+
+      dashboardRepo.emitTelemetry(
+        RealtimeTelemetry(
+          status: TerraStatus.bahaya,
+          roll: 16.0,
+          pitch: 39.2,
+          moisture: 88.5,
+          vibrationDelta: 0.55,
+          ledBlue: 0,
+          ledRed: 1,
+          buzzerActive: 1,
+          timestamp: dashboardTestNow
+              .add(const Duration(seconds: 1))
+              .millisecondsSinceEpoch,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('39,2°')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('88,5%')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: dialogFinder, matching: find.text('0,55 g')),
+        findsOneWidget,
+      );
+      expect(haptics, [TerraStatus.bahaya]);
+    },
+  );
+
+  testWidgets(
+    'pemulihan BAHAYA ke AMAN menutup dialog yang terbuka secara otomatis tanpa barrier nyangkut',
+    (tester) async {
+      final dashboardRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: dashboardTestNow),
+      );
+      final historyRepo = FakeHistoryRepository(initialEntries: const []);
+      final gateway = FakeLocalNotificationGateway();
+      final haptics = <TerraStatus>[];
+
+      addTearDown(() {
+        dashboardRepo.dispose();
+        historyRepo.dispose();
+        gateway.dispose();
+      });
+
+      await tester.pumpWidget(
+        _buildShellApp(
+          dashboardRepo: dashboardRepo,
+          historyRepo: historyRepo,
+          gateway: gateway,
+          haptics: haptics,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      dashboardRepo.emitTelemetry(
+        telemetryFor(TerraStatus.bahaya, at: dashboardTestNow),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(find.byType(StatusAlarmDialog), findsOneWidget);
+
+      dashboardRepo.emitTelemetry(
+        telemetryFor(
+          TerraStatus.aman,
+          at: dashboardTestNow.add(const Duration(seconds: 1)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(StatusAlarmDialog), findsNothing);
+
+      await tester.tap(find.text('Riwayat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+    },
+  );
+
+  testWidgets(
+    'mengetuk notifikasi saat berada di tab Riwayat memindahkan layar ke Dashboard',
+    (tester) async {
+      final dashboardRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: dashboardTestNow),
+      );
+      final historyRepo = FakeHistoryRepository(initialEntries: const []);
+      final gateway = FakeLocalNotificationGateway();
+      final haptics = <TerraStatus>[];
+
+      addTearDown(() {
+        dashboardRepo.dispose();
+        historyRepo.dispose();
+        gateway.dispose();
+      });
+
+      await tester.pumpWidget(
+        _buildShellApp(
+          dashboardRepo: dashboardRepo,
+          historyRepo: historyRepo,
+          gateway: gateway,
+          haptics: haptics,
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+
+      await tester.tap(find.text('Riwayat'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 1);
+
+      gateway.emitTap('status:BAHAYA');
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
+      expect(tester.widget<IndexedStack>(find.byType(IndexedStack)).index, 0);
+    },
+  );
+
+  testWidgets(
     'dialog dirender bersih tanpa overflow di layar 360x640 tema gelap dan terang',
     (tester) async {
       tester.view.physicalSize = const Size(720, 1280);
@@ -342,50 +602,87 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      for (final theme in [AppTheme.dark, AppTheme.light]) {
-        const alert = StatusAlertNotification(
-          id: StatusAlertNotification.bahayaNotificationId,
-          previousStatus: TerraStatus.waspada,
-          currentStatus: TerraStatus.bahaya,
-          title: 'TERRA · Status BAHAYA',
-          body: 'Node-01 berubah dari WASPADA ke BAHAYA.',
-          payload: 'status:BAHAYA',
-          effectiveTiltText: '34,8°',
-          moistureText: '83,1%',
-          vibrationText: '0,46 g',
-          ledLabel: 'LED Merah',
-          buzzerLabel: 'Buzzer: Kontinu',
-        );
+      const transitionAlert = StatusAlertNotification(
+        id: StatusAlertNotification.bahayaNotificationId,
+        previousStatus: TerraStatus.waspada,
+        currentStatus: TerraStatus.bahaya,
+        title: 'TERRA · Status BAHAYA',
+        body: 'Node-01 berubah dari WASPADA ke BAHAYA.',
+        payload: 'status:BAHAYA',
+        effectiveTiltText: '34,8°',
+        moistureText: '83,1%',
+        vibrationText: '0,46 g',
+        ledLabel: 'LED Merah',
+        ledState: TerraLed.merah,
+        buzzerLabel: 'Buzzer: Kontinu',
+        buzzerActive: true,
+      );
+      const coldStartAlert = StatusAlertNotification(
+        id: StatusAlertNotification.bahayaNotificationId,
+        previousStatus: null,
+        currentStatus: TerraStatus.bahaya,
+        title: 'TERRA · Status BAHAYA',
+        body: 'Node-01 dalam kondisi BAHAYA.',
+        payload: 'status:BAHAYA',
+        effectiveTiltText: '34,8°',
+        moistureText: '83,1%',
+        vibrationText: '0,46 g',
+        ledLabel: 'LED Merah',
+        ledState: TerraLed.merah,
+        buzzerLabel: 'Buzzer: Kontinu',
+        buzzerActive: true,
+      );
 
-        await tester.pumpWidget(
-          ProviderScope(
-            child: MaterialApp(
-              theme: theme,
-              builder: (context, child) {
-                return MediaQuery(
-                  data: MediaQuery.of(
-                    context,
-                  ).copyWith(textScaler: const TextScaler.linear(1.2)),
-                  child: child!,
-                );
-              },
-              home: Scaffold(
-                body: StatusAlarmDialog(
-                  alertOverride: alert,
-                  isOnDashboard: false,
-                  onOpenDashboard: () {},
+      for (final theme in [AppTheme.dark, AppTheme.light]) {
+        for (final alert in [transitionAlert, coldStartAlert]) {
+          await tester.pumpWidget(
+            ProviderScope(
+              child: MaterialApp(
+                theme: theme,
+                builder: (context, child) {
+                  return MediaQuery(
+                    data: MediaQuery.of(
+                      context,
+                    ).copyWith(textScaler: const TextScaler.linear(1.2)),
+                    child: child!,
+                  );
+                },
+                home: Scaffold(
+                  body: StatusAlarmDialog(
+                    alertOverride: alert,
+                    isOnDashboard: false,
+                    onOpenDashboard: () {},
+                  ),
                 ),
               ),
             ),
-          ),
-        );
-        await tester.pump();
+          );
+          await tester.pump();
 
-        expect(tester.takeException(), isNull);
-        expect(find.text('Status BAHAYA'), findsOneWidget);
-        expect(find.text('Saya Mengerti'), findsOneWidget);
-        expect(find.text('Buka Dashboard'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+          expect(find.text('Status BAHAYA'), findsOneWidget);
+          expect(find.text('Saya Mengerti'), findsOneWidget);
+          expect(find.text('Buka Dashboard'), findsOneWidget);
+        }
       }
     },
   );
+}
+
+Color? _pillDotColor(WidgetTester tester, Finder dialogFinder, String label) {
+  final pillText = find.descendant(
+    of: dialogFinder,
+    matching: find.text(label),
+  );
+  final pillRow = find.ancestor(of: pillText, matching: find.byType(Row));
+  final dotContainer = tester
+      .widgetList<Container>(
+        find.descendant(of: pillRow, matching: find.byType(Container)),
+      )
+      .firstWhere(
+        (widget) =>
+            widget.decoration is BoxDecoration &&
+            (widget.decoration as BoxDecoration).shape == BoxShape.circle,
+      );
+  return (dotContainer.decoration as BoxDecoration).color;
 }

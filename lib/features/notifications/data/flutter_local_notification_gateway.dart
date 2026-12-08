@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
@@ -9,7 +11,8 @@ import '../domain/status_alert_tracker.dart';
 /// Implementasi [LocalNotificationGateway] berbasis `flutter_local_notifications`.
 ///
 /// Mengikuti API `flutter_local_notifications` v23 (named parameters pada
-/// `initialize` dan `show`, serta `requestNotificationsPermission` Android 13+).
+/// `initialize`, `show`, `cancel`, serta `requestNotificationsPermission`
+/// Android 13+).
 /// Source: https://pub.dev/documentation/flutter_local_notifications/latest/
 ///
 /// Catatan: notifikasi lokal ini hanya aktif selama proses aplikasi TERRA
@@ -25,10 +28,15 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
       'Notifikasi lokal saat status lereng berubah menjadi WASPADA atau BAHAYA.';
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final StreamController<String?> _tapController =
+      StreamController<String?>.broadcast();
   bool _initialized = false;
 
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  @override
+  Stream<String?> get onNotificationTap => _tapController.stream;
 
   @override
   Future<void> initialize() async {
@@ -41,7 +49,14 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
         '@mipmap/ic_launcher',
       );
       const settings = InitializationSettings(android: androidSettings);
-      await _plugin.initialize(settings: settings);
+      await _plugin.initialize(
+        settings: settings,
+        onDidReceiveNotificationResponse: (response) {
+          if (!_tapController.isClosed) {
+            _tapController.add(response.payload);
+          }
+        },
+      );
       _initialized = true;
     } on Object catch (error) {
       debugPrint('TERRA: gagal menyiapkan notifikasi lokal: $error');
@@ -81,6 +96,11 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
       }
 
       final isDanger = alert.currentStatus == TerraStatus.bahaya;
+      final supersededId = isDanger
+          ? StatusAlertNotification.waspadaNotificationId
+          : StatusAlertNotification.bahayaNotificationId;
+      await _plugin.cancel(id: supersededId);
+
       final androidDetails = AndroidNotificationDetails(
         channelId,
         channelName,
@@ -88,6 +108,15 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
         icon: '@mipmap/ic_launcher',
         importance: Importance.max,
         priority: Priority.high,
+        playSound: true,
+        enableVibration: true,
+        autoCancel: true,
+        vibrationPattern: Int64List.fromList(
+          isDanger
+              ? const [0, 320, 140, 320, 140, 420]
+              : const [0, 220, 140, 220],
+        ),
+        styleInformation: BigTextStyleInformation(alert.body),
         category: isDanger
             ? AndroidNotificationCategory.alarm
             : AndroidNotificationCategory.status,

@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
+import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
@@ -24,9 +27,25 @@ class FakeLocalNotificationGateway implements LocalNotificationGateway {
   final bool throwOnRequest;
   final bool throwOnShow;
 
+  final StreamController<String?> _tapController =
+      StreamController<String?>.broadcast();
+
   int initializeCount = 0;
   int requestPermissionCount = 0;
   final List<StatusAlertNotification> alerts = [];
+
+  @override
+  Stream<String?> get onNotificationTap => _tapController.stream;
+
+  void emitTap(String? payload) {
+    if (!_tapController.isClosed) {
+      _tapController.add(payload);
+    }
+  }
+
+  void dispose() {
+    unawaited(_tapController.close());
+  }
 
   @override
   Future<void> initialize() async {
@@ -285,6 +304,164 @@ void main() {
       telemetryFor(
         TerraStatus.aman,
         at: now.add(const Duration(seconds: 3)),
+      ),
+    );
+    await _flush();
+    expect(container.read(activeAlarmAlertProvider), isNull);
+  });
+
+  test('pembacaan awal BAHAYA mengisi activeAlarmAlertProvider tanpa mengirim notifikasi OS', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.bahaya, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway();
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+      gateway.dispose();
+    });
+
+    final coordinatorSub = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    final alarmSub = container.listen(
+      activeAlarmAlertProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(() {
+      alarmSub.close();
+      coordinatorSub.close();
+    });
+
+    await _flush();
+
+    final active = container.read(activeAlarmAlertProvider);
+    expect(gateway.alerts, isEmpty);
+    expect(active, isNotNull);
+    expect(active!.currentStatus, TerraStatus.bahaya);
+    expect(active.previousStatus, isNull);
+  });
+
+  test('pembaruan telemetri saat status tetap WASPADA menyegarkan angka di activeAlarmAlertProvider', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway();
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+      gateway.dispose();
+    });
+
+    final coordinatorSub = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    final alarmSub = container.listen(
+      activeAlarmAlertProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(() {
+      alarmSub.close();
+      coordinatorSub.close();
+    });
+
+    await _flush();
+    repository.emitTelemetry(telemetryFor(TerraStatus.waspada, at: now));
+    await _flush();
+
+    expect(container.read(activeAlarmAlertProvider)?.effectiveTiltText, '21,7°');
+    expect(container.read(activeAlarmAlertProvider)?.moistureText, '62,5%');
+
+    repository.emitTelemetry(
+      RealtimeTelemetry(
+        status: TerraStatus.waspada,
+        roll: 12.0,
+        pitch: 26.4,
+        moisture: 68.2,
+        vibrationDelta: 0.24,
+        ledYellow: 1,
+        buzzerActive: 1,
+        timestamp: now.add(const Duration(seconds: 1)).millisecondsSinceEpoch,
+      ),
+    );
+    await _flush();
+
+    final updated = container.read(activeAlarmAlertProvider);
+    expect(updated, isNotNull);
+    expect(updated!.effectiveTiltText, '26,4°');
+    expect(updated.moistureText, '68,2%');
+    expect(updated.vibrationText, '0,24 g');
+    expect(gateway.alerts, hasLength(1));
+  });
+
+  test('pemulihan status ke AMAN membersihkan activeAlarmAlertProvider', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway();
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+      gateway.dispose();
+    });
+
+    final coordinatorSub = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    final alarmSub = container.listen(
+      activeAlarmAlertProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(() {
+      alarmSub.close();
+      coordinatorSub.close();
+    });
+
+    await _flush();
+    repository.emitTelemetry(telemetryFor(TerraStatus.bahaya, at: now));
+    await _flush();
+    expect(container.read(activeAlarmAlertProvider), isNotNull);
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.aman,
+        at: now.add(const Duration(seconds: 1)),
       ),
     );
     await _flush();

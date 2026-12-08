@@ -293,6 +293,24 @@ StatusAlertNotification _buildNotificationAlert(
   return tracker.evaluate(liveFor(to))!;
 }
 
+StatusAlertNotification _buildColdStartAlert(TerraStatus status) {
+  final tracker = StatusAlertTracker();
+  final liveState = DashboardViewState(
+    condition: switch (status) {
+      TerraStatus.aman => DashboardCondition.aman,
+      TerraStatus.waspada => DashboardCondition.waspada,
+      TerraStatus.bahaya => DashboardCondition.bahaya,
+    },
+    serverNow: _previewNow,
+    telemetry: _StaticDashboardRepository._readingFor(
+      status,
+      _previewNow,
+      phase: 0,
+    ),
+  );
+  return tracker.evaluateDetailed(liveState).popupAlert!;
+}
+
 Widget _withPopupAlarmOverlay(
   Widget screen,
   StatusAlertNotification alert, {
@@ -1034,6 +1052,32 @@ void main() {
       find.byType(MaterialApp),
       matchesGoldenFile(
         '../build/ui_previews/popup_alarm_riwayat_bahaya_dark.png',
+      ),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm Cold-Start BAHAYA (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildColdStartAlert(TerraStatus.bahaya),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(
+        '../build/ui_previews/popup_alarm_cold_start_bahaya_dark.png',
       ),
     );
   });

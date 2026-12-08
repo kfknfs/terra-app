@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/terra_palette.dart';
@@ -31,22 +32,59 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell> {
   int _index = 0;
   bool _alarmDialogOpen = false;
+  RawDialogRoute<void>? _alarmRoute;
+  StreamSubscription<String?>? _notifTapSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifTapSub = ref
+        .read(localNotificationGatewayProvider)
+        .onNotificationTap
+        .listen((_) {
+          if (mounted && _index != 0) {
+            setState(() => _index = 0);
+          }
+        });
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final pending = ref.read(activeAlarmAlertProvider);
+      if (pending != null && !_alarmDialogOpen) {
+        unawaited(_triggerHapticSafely(pending.currentStatus));
+        _scheduleOpenAlarmDialog();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_notifTapSub?.cancel());
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     ref.watch(statusAlertCoordinatorProvider);
 
-    ref.listen<StatusAlertNotification?>(activeAlarmAlertProvider, (_, next) {
+    ref.listen<StatusAlertNotification?>(activeAlarmAlertProvider, (
+      previous,
+      next,
+    ) {
       if (next == null) {
+        _closeActiveAlarmRoute();
         return;
       }
 
-      unawaited(_triggerHapticSafely(next.currentStatus));
+      if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
+        unawaited(_triggerHapticSafely(next.currentStatus));
+      }
 
       if (!_alarmDialogOpen && mounted) {
-        _alarmDialogOpen = true;
-        unawaited(_showAlarmDialog());
+        _scheduleOpenAlarmDialog();
       }
     });
 
@@ -71,23 +109,90 @@ class _MainShellState extends ConsumerState<MainShell> {
     );
   }
 
+  void _scheduleOpenAlarmDialog() {
+    if (_alarmDialogOpen || !mounted) {
+      return;
+    }
+    _alarmDialogOpen = true;
+
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || ref.read(activeAlarmAlertProvider) == null) {
+          _alarmDialogOpen = false;
+          return;
+        }
+        unawaited(_showAlarmDialog());
+      });
+    } else {
+      unawaited(_showAlarmDialog());
+    }
+  }
+
+  void _closeActiveAlarmRoute() {
+    final route = _alarmRoute;
+    if (route == null || !mounted || !route.isActive) {
+      return;
+    }
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
   Future<void> _showAlarmDialog() async {
-    try {
-      await showDialog<void>(
-        context: context,
-        barrierDismissible: false,
-        barrierColor: Colors.black.withValues(alpha: 0.72),
-        builder: (_) => StatusAlarmDialog(
-          isOnDashboard: _index == 0,
-          onOpenDashboard: () {
-            if (mounted && _index != 0) {
-              setState(() => _index = 0);
+    final route = RawDialogRoute<void>(
+      barrierDismissible: false,
+      barrierLabel: 'Peringatan status',
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (dialogContext, _, _) => StatusAlarmDialog(
+        isOnDashboard: _index == 0,
+        onOpenDashboard: () {
+          if (mounted && _index != 0) {
+            setState(() => _index = 0);
+          }
+        },
+      ),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (_, builtChild) {
+            final isReverse =
+                animation.status == AnimationStatus.reverse ||
+                animation.status == AnimationStatus.dismissed;
+            final curve = isReverse ? Curves.easeInCubic : Curves.easeOutCubic;
+            final t = curve.transform(animation.value).clamp(0.0, 1.0);
+            final faded = FadeTransition(
+              opacity: AlwaysStoppedAnimation<double>(t),
+              child: builtChild,
+            );
+            if (reduceMotion) {
+              return faded;
             }
+            final minScale = isReverse ? 0.99 : 0.98;
+            return Transform.scale(
+              scale: minScale + (1.0 - minScale) * t,
+              child: faded,
+            );
           },
-        ),
-      );
+        );
+      },
+    );
+    _alarmRoute = route;
+
+    try {
+      await Navigator.of(context, rootNavigator: true).push(route);
     } finally {
       _alarmDialogOpen = false;
+      if (identical(_alarmRoute, route)) {
+        _alarmRoute = null;
+      }
       if (mounted && ref.read(activeAlarmAlertProvider) != null) {
         ref.read(activeAlarmAlertProvider.notifier).dismiss();
       }

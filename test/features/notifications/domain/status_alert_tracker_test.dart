@@ -207,4 +207,45 @@ void main() {
     expect(tracker.evaluate(_liveState(TerraStatus.bahaya)), isNull);
     expect(tracker.lastLiveStatus, TerraStatus.bahaya);
   });
+
+  test('evaluateDetailed memunculkan popupAlert saat cold-start WASPADA/BAHAYA tanpa mengirim notifikasi OS', () {
+    final amanTracker = StatusAlertTracker();
+    final amanEval = amanTracker.evaluateDetailed(_liveState(TerraStatus.aman));
+    expect(amanEval.systemNotification, isNull);
+    expect(amanEval.popupAlert, isNull);
+
+    final waspadaTracker = StatusAlertTracker();
+    final waspadaEval = waspadaTracker.evaluateDetailed(
+      _liveState(TerraStatus.waspada),
+    );
+    expect(waspadaEval.systemNotification, isNull);
+    expect(waspadaEval.popupAlert, isNotNull);
+    expect(waspadaEval.popupAlert!.previousStatus, isNull);
+    expect(waspadaEval.popupAlert!.currentStatus, TerraStatus.waspada);
+    expect(waspadaEval.popupAlert!.ledState, TerraLed.kuning);
+    expect(waspadaEval.popupAlert!.buzzerActive, isTrue);
+
+    final repeatedEval = waspadaTracker.evaluateDetailed(
+      _liveState(TerraStatus.waspada),
+    );
+    expect(repeatedEval.systemNotification, isNull);
+    expect(repeatedEval.popupAlert, isNull);
+
+    final staleTracker = StatusAlertTracker();
+    final staleEval = staleTracker.evaluateDetailed(
+      _nonLiveState(DashboardCondition.dataUsang, lastStatus: TerraStatus.bahaya),
+    );
+    expect(staleEval.systemNotification, isNull);
+    expect(staleEval.popupAlert, isNull);
+
+    final liveAfterStale = staleTracker.evaluateDetailed(
+      _liveState(TerraStatus.bahaya),
+    );
+    expect(liveAfterStale.systemNotification, isNull);
+    expect(liveAfterStale.popupAlert, isNotNull);
+    expect(liveAfterStale.popupAlert!.previousStatus, isNull);
+    expect(liveAfterStale.popupAlert!.currentStatus, TerraStatus.bahaya);
+    expect(liveAfterStale.popupAlert!.ledState, TerraLed.merah);
+    expect(liveAfterStale.popupAlert!.buzzerActive, isTrue);
+  });
 }

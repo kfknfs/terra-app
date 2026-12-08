@@ -4,15 +4,16 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../../core/utils/number_format.dart';
 import '../../dashboard/domain/terra_status.dart';
+import '../../dashboard/presentation/dashboard_style.dart';
 import '../domain/status_alert_tracker.dart';
 import '../providers/notification_providers.dart';
 
-/// Dialog peringatan tengah layar saat status node berpindah ke WASPADA/BAHAYA.
+/// Dialog peringatan tengah layar saat status node berada di WASPADA/BAHAYA.
 ///
 /// Jika [alertOverride] bernilai null, dialog membaca [activeAlarmAlertProvider]
-/// secara reaktif agar eskalasi `WASPADA` ke `BAHAYA` memperbarui isi dialog
-/// tunggal di tempat tanpa menumpuk modal baru.
-class StatusAlarmDialog extends ConsumerWidget {
+/// secara reaktif agar eskalasi `WASPADA` ke `BAHAYA` maupun pembaruan sensor
+/// langsung memperbarui isi dialog tunggal di tempat tanpa menumpuk modal baru.
+class StatusAlarmDialog extends ConsumerStatefulWidget {
   const StatusAlarmDialog({
     super.key,
     this.alertOverride,
@@ -25,8 +26,21 @@ class StatusAlarmDialog extends ConsumerWidget {
   final VoidCallback? onOpenDashboard;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final alert = alertOverride ?? ref.watch(activeAlarmAlertProvider);
+  ConsumerState<StatusAlarmDialog> createState() => _StatusAlarmDialogState();
+}
+
+class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
+  StatusAlertNotification? _lastAlert;
+
+  @override
+  Widget build(BuildContext context) {
+    final liveAlert =
+        widget.alertOverride ?? ref.watch(activeAlarmAlertProvider);
+    if (liveAlert != null) {
+      _lastAlert = liveAlert;
+    }
+
+    final alert = liveAlert ?? _lastAlert;
     if (alert == null) {
       return const SizedBox.shrink();
     }
@@ -34,6 +48,10 @@ class StatusAlarmDialog extends ConsumerWidget {
     final palette = TerraPalette.of(context);
     final isDark = palette.brightness == Brightness.dark;
     final isDanger = alert.currentStatus == TerraStatus.bahaya;
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    final stateDuration = reduceMotion
+        ? Duration.zero
+        : const Duration(milliseconds: 220);
 
     // Warna teks & isi CTA memakai token kontras >= 4.5:1 di tema terang/gelap.
     final solidColor = isDanger
@@ -48,10 +66,43 @@ class StatusAlarmDialog extends ConsumerWidget {
     final pillTextColor = isDark
         ? Color.lerp(accentColor, Colors.white, 0.35)!
         : solidColor;
+    final cardWash = Color.alphaBlend(
+      accentColor.withValues(alpha: isDark ? 0.12 : 0.08),
+      palette.surface,
+    );
 
-    final overlinePrefix = isDanger
-        ? 'PERINGATAN DARURAT · ${alert.previousStatus.label}'
-        : 'PERUBAHAN STATUS · ${alert.previousStatus.label}';
+    const pillTextBaseStyle = TextStyle(
+      fontSize: 10.5,
+      fontWeight: FontWeight.w700,
+      letterSpacing: 0.4,
+    );
+    final pillTextStyle = pillTextBaseStyle.copyWith(color: pillTextColor);
+
+    final previousStatus = alert.previousStatus;
+    final transitionChildren = previousStatus != null
+        ? <Widget>[
+            Text(
+              isDanger
+                  ? 'PERINGATAN DARURAT · ${previousStatus.label}'
+                  : 'PERUBAHAN STATUS · ${previousStatus.label}',
+              style: pillTextStyle,
+            ),
+            Icon(
+              Icons.arrow_forward_rounded,
+              size: 12.5,
+              color: pillTextColor,
+            ),
+            Text(alert.currentStatus.label, style: pillTextStyle),
+          ]
+        : <Widget>[
+            Text(
+              isDanger
+                  ? 'PERINGATAN DARURAT · STATUS AKTIF'
+                  : 'PERINGATAN AKTIF · WASPADA',
+              style: pillTextStyle,
+            ),
+          ];
+
     final titleText = isDanger ? 'Status BAHAYA' : 'Status WASPADA';
     final directiveText = isDanger
         ? 'Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan.'
@@ -61,17 +112,23 @@ class StatusAlarmDialog extends ConsumerWidget {
         ? 'Node-01 · ${formatClock(alert.triggeredAt)}'
         : 'Node-01 · baru saja';
 
+    final ledDotColor = alert.ledState != null
+        ? dashboardLedColor(palette, alert.ledState)
+        : accentColor;
+    final buzzerDotColor = alert.buzzerActive == false
+        ? palette.dashboard.ledOff
+        : accentColor;
+
     void dismissDialog() {
-      if (alertOverride == null) {
-        ref.read(activeAlarmAlertProvider.notifier).dismiss();
-      }
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
+      } else if (widget.alertOverride == null) {
+        ref.read(activeAlarmAlertProvider.notifier).dismiss();
       }
     }
 
     void openDashboardAndDismiss() {
-      onOpenDashboard?.call();
+      widget.onOpenDashboard?.call();
       dismissDialog();
     }
 
@@ -90,9 +147,17 @@ class StatusAlarmDialog extends ConsumerWidget {
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
-            child: Container(
+            child: AnimatedContainer(
+              duration: stateDuration,
+              curve: Curves.easeOutCubic,
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
-                color: palette.surface,
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: const [0, 0.34, 1],
+                  colors: [cardWash, palette.surface, palette.surface],
+                ),
                 borderRadius: BorderRadius.circular(24),
                 border: Border.all(
                   color: accentColor.withValues(alpha: isDark ? 0.48 : 0.35),
@@ -107,11 +172,13 @@ class StatusAlarmDialog extends ConsumerWidget {
                 ],
               ),
               child: SingleChildScrollView(
+                physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     _StatusOrb(
+                      duration: stateDuration,
                       isDanger: isDanger,
                       accentColor: accentColor,
                       solidColor: solidColor,
@@ -139,31 +206,7 @@ class StatusAlarmDialog extends ConsumerWidget {
                         crossAxisAlignment: WrapCrossAlignment.center,
                         spacing: 4,
                         runSpacing: 2,
-                        children: [
-                          Text(
-                            overlinePrefix,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
-                              color: pillTextColor,
-                            ),
-                          ),
-                          Icon(
-                            Icons.arrow_forward_rounded,
-                            size: 12.5,
-                            color: pillTextColor,
-                          ),
-                          Text(
-                            alert.currentStatus.label,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 0.4,
-                              color: pillTextColor,
-                            ),
-                          ),
-                        ],
+                        children: transitionChildren,
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -244,13 +287,13 @@ class StatusAlarmDialog extends ConsumerWidget {
                         if (alert.ledLabel != null)
                           _MetaPill(
                             label: alert.ledLabel!,
-                            dotColor: accentColor,
+                            dotColor: ledDotColor,
                             palette: palette,
                           ),
                         if (alert.buzzerLabel != null)
                           _MetaPill(
                             label: alert.buzzerLabel!,
-                            dotColor: accentColor,
+                            dotColor: buzzerDotColor,
                             palette: palette,
                           ),
                         _MetaPill(label: timeLabel, palette: palette),
@@ -270,7 +313,7 @@ class StatusAlarmDialog extends ConsumerWidget {
                             vertical: 14,
                           ),
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(16),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                         child: const FittedBox(
@@ -286,7 +329,7 @@ class StatusAlarmDialog extends ConsumerWidget {
                         ),
                       ),
                     ),
-                    if (!isOnDashboard) ...[
+                    if (!widget.isOnDashboard) ...[
                       const SizedBox(height: 8),
                       SizedBox(
                         width: double.infinity,
@@ -296,8 +339,8 @@ class StatusAlarmDialog extends ConsumerWidget {
                             foregroundColor: palette.textPrimary,
                             side: BorderSide(
                               color: isDark
-                                  ? Colors.white.withValues(alpha: 0.22)
-                                  : palette.textPrimary.withValues(alpha: 0.18),
+                                  ? Colors.white.withValues(alpha: 0.24)
+                                  : palette.textPrimary.withValues(alpha: 0.24),
                             ),
                             minimumSize: const Size.fromHeight(48),
                             padding: const EdgeInsets.symmetric(
@@ -305,7 +348,7 @@ class StatusAlarmDialog extends ConsumerWidget {
                               vertical: 13,
                             ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(16),
+                              borderRadius: BorderRadius.circular(14),
                             ),
                           ),
                           child: const FittedBox(
@@ -345,12 +388,14 @@ class StatusAlarmDialog extends ConsumerWidget {
 
 class _StatusOrb extends StatelessWidget {
   const _StatusOrb({
+    required this.duration,
     required this.isDanger,
     required this.accentColor,
     required this.solidColor,
     required this.haloFill,
   });
 
+  final Duration duration;
   final bool isDanger;
   final Color accentColor;
   final Color solidColor;
@@ -358,7 +403,9 @@ class _StatusOrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: duration,
+      curve: Curves.easeOutCubic,
       width: 64,
       height: 64,
       decoration: BoxDecoration(
@@ -367,7 +414,9 @@ class _StatusOrb extends StatelessWidget {
         border: Border.all(color: accentColor.withValues(alpha: 0.35)),
       ),
       alignment: Alignment.center,
-      child: Container(
+      child: AnimatedContainer(
+        duration: duration,
+        curve: Curves.easeOutCubic,
         width: 46,
         height: 46,
         decoration: BoxDecoration(color: solidColor, shape: BoxShape.circle),
