@@ -15,12 +15,21 @@ RealtimeTelemetry telemetryFor(TerraStatus status, {DateTime? at}) {
         TerraStatus.bahaya => (14.2, 34.8, 83.1, 0.46, 27.8, 86.0),
       };
 
+  final (tilt3d, tiltMed2s, soilZone) = switch (status) {
+    TerraStatus.aman => (1.2, 1.1, TerraSoilZone.lembap),
+    TerraStatus.waspada => (8.6, 8.4, TerraSoilZone.lembap),
+    TerraStatus.bahaya => (18.4, 17.9, TerraSoilZone.basah),
+  };
+
   return RealtimeTelemetry(
     status: status,
     roll: roll,
     pitch: pitch,
+    tilt3d: tilt3d,
+    tiltMed2s: tiltMed2s,
     moisture: moisture,
-    soilRawAdc: (380 + moisture * 3).round(),
+    soilRawAdc: (4095 - (moisture / 100.0) * (4095 - 800)).round(),
+    soilZone: soilZone,
     vibrationDelta: vibration,
     airTemp: airTemp,
     airHumidity: airHumidity,
@@ -28,6 +37,7 @@ RealtimeTelemetry telemetryFor(TerraStatus status, {DateTime? at}) {
     ledYellow: status == TerraStatus.waspada ? 1 : 0,
     ledRed: status == TerraStatus.bahaya ? 1 : 0,
     buzzerActive: status == TerraStatus.aman ? 0 : 1,
+    sensorFault: false,
     timestamp: timestamp,
   );
 }

@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/config/threshold_config.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
@@ -198,13 +199,30 @@ class _StaticDashboardRepository implements DashboardRepository {
     final vibration = math.max(0.0, baseVibration + wobble * 0.015).toDouble();
     final airTemp = baseTemp + wobble * 0.12;
     final airHumidity = (baseAirHum + wobble * 0.6).clamp(0.0, 100.0).toDouble();
+    final soilRawAdc =
+        (4095 - (moisture / 100.0) * (4095 - 800)).round().clamp(800, 4095);
+    final soilZone = soilRawAdc < ThresholdConfig.soilBasahMaxAdc
+        ? TerraSoilZone.basah
+        : (soilRawAdc < ThresholdConfig.soilLembapMaxAdc
+              ? TerraSoilZone.lembap
+              : TerraSoilZone.kering);
+    final baseTilt3d = switch (status) {
+      TerraStatus.aman => 1.2,
+      TerraStatus.waspada => 8.6,
+      TerraStatus.bahaya => 18.4,
+    };
+    final tilt3d = math.max(0.0, baseTilt3d + wobble * 0.25);
+    final tiltMed2s = math.max(0.0, tilt3d - 0.3);
 
     return RealtimeTelemetry(
       status: status,
       roll: roll,
       pitch: pitch,
+      tilt3d: tilt3d,
+      tiltMed2s: tiltMed2s,
       moisture: moisture,
-      soilRawAdc: (380 + moisture * 3).round(),
+      soilRawAdc: soilRawAdc,
+      soilZone: soilZone,
       vibrationDelta: vibration,
       airTemp: airTemp,
       airHumidity: airHumidity,
@@ -212,6 +230,7 @@ class _StaticDashboardRepository implements DashboardRepository {
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,
       buzzerActive: status == TerraStatus.aman ? 0 : 1,
+      sensorFault: false,
       timestamp: timestamp.millisecondsSinceEpoch,
     );
   }

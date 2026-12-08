@@ -55,9 +55,13 @@ void main() {
       expect(entry.timestampDate, isNull);
     });
 
-    test('status_baru hilang atau tak dikenal menghasilkan null', () {
+    test('status_baru hilang, FAULT, atau tak dikenal menghasilkan null', () {
       expect(
         HistoryEntry.tryParse(id: 'bad_1', map: {'status_baru': 'ERROR'}),
+        isNull,
+      );
+      expect(
+        HistoryEntry.tryParse(id: 'bad_fault', map: {'status_baru': 'FAULT'}),
         isNull,
       );
       expect(HistoryEntry.tryParse(id: 'bad_2', map: {'roll': 5.0}), isNull);

@@ -9,6 +9,29 @@ import 'terra_status.dart';
 /// Warna LED aktuator yang dilaporkan node.
 enum TerraLed { biru, kuning, merah, mati }
 
+/// Zona kadar air tanah K-Means 1D yang dilaporkan firmware ESP32.
+enum TerraSoilZone {
+  kering('KERING', 'Kering'),
+  lembap('LEMBAP', 'Lembap'),
+  basah('BASAH', 'Basah');
+
+  const TerraSoilZone(this.wireValue, this.label);
+
+  final String wireValue;
+  final String label;
+
+  /// Membaca nilai `soil_zone` secara defensif; nilai tak dikenal -> `null`.
+  static TerraSoilZone? parse(Object? value) {
+    final raw = value?.toString().trim().toUpperCase();
+    return switch (raw) {
+      'KERING' => TerraSoilZone.kering,
+      'LEMBAP' => TerraSoilZone.lembap,
+      'BASAH' => TerraSoilZone.basah,
+      _ => null,
+    };
+  }
+}
+
 /// Satu pembacaan node `/realtime`.
 ///
 /// Seluruh angka dibaca sebagai `num?` lalu diubah ke `double`, sehingga data
@@ -20,8 +43,11 @@ class RealtimeTelemetry {
     this.status,
     this.roll,
     this.pitch,
+    this.tilt3d,
+    this.tiltMed2s,
     this.moisture,
     this.soilRawAdc,
+    this.soilZone,
     this.vibrationDelta,
     this.airTemp,
     this.airHumidity,
@@ -30,14 +56,25 @@ class RealtimeTelemetry {
     this.ledYellow,
     this.ledRed,
     this.buzzerActive,
+    this.sensorFault,
+    this.isFaultStatus = false,
     this.timestamp,
   });
 
   final TerraStatus? status;
   final double? roll;
   final double? pitch;
+
+  /// Sudut 3D aktual terhadap vektor gravitasi kalibrasi (`tilt_3d`).
+  final double? tilt3d;
+
+  /// Median 2 detik dari 10 sampel kemiringan 3D (`tilt_med_2s`) untuk ML.
+  final double? tiltMed2s;
   final double? moisture;
   final int? soilRawAdc;
+
+  /// Zona tanah K-Means 1D dari firmware (`KERING`, `LEMBAP`, `BASAH`).
+  final TerraSoilZone? soilZone;
 
   /// Intensitas getaran (g) dari ADXL345.
   final double? vibrationDelta;
@@ -54,6 +91,12 @@ class RealtimeTelemetry {
   final int? ledRed;
   final int? buzzerActive;
 
+  /// Penanda gangguan sensor langsung dari payload (`sensor_fault`).
+  final bool? sensorFault;
+
+  /// Benar apabila firmware mengirim `"status": "FAULT"`.
+  final bool isFaultStatus;
+
   /// Epoch milidetik dari server RTDB.
   final int? timestamp;
 
@@ -62,12 +105,16 @@ class RealtimeTelemetry {
   /// Field lama atau field tak dikenal (seperti `mpu_roll` / `adxl_roll`)
   /// diabaikan tanpa error.
   factory RealtimeTelemetry.fromMap(Map<Object?, Object?> map) {
+    final rawStatus = map['status']?.toString().trim().toUpperCase();
     return RealtimeTelemetry(
       status: TerraStatus.parse(map['status']),
       roll: _asDouble(map['roll']),
       pitch: _asDouble(map['pitch']),
+      tilt3d: _asDouble(map['tilt_3d']),
+      tiltMed2s: _asDouble(map['tilt_med_2s']),
       moisture: _asDouble(map['moisture']),
       soilRawAdc: _asInt(map['soil_raw_adc']),
+      soilZone: TerraSoilZone.parse(map['soil_zone']),
       vibrationDelta: _asDouble(map['vibration_delta']),
       airTemp: _asDouble(map['air_temp']),
       airHumidity: _asDouble(map['air_humidity']),
@@ -76,9 +123,14 @@ class RealtimeTelemetry {
       ledYellow: _asFlag(map['led_yellow']),
       ledRed: _asFlag(map['led_red']),
       buzzerActive: _asFlag(map['buzzer_active']),
+      sensorFault: _asBool(map['sensor_fault']),
+      isFaultStatus: rawStatus == 'FAULT',
       timestamp: _asInt(map['timestamp']),
     );
   }
+
+  /// Apakah node melaporkan kondisi gangguan sensor.
+  bool get isSensorFault => (sensorFault ?? false) || isFaultStatus;
 
   /// Data dianggap valid jika status dikenal dan timestamp menunjukkan
   /// pembacaan nyata. Timestamp null atau 0 berarti node belum membaca.
@@ -179,8 +231,11 @@ class RealtimeTelemetry {
       'status': status?.label,
       'roll': roll,
       'pitch': pitch,
+      'tilt_3d': tilt3d,
+      'tilt_med_2s': tiltMed2s,
       'moisture': moisture,
       'soil_raw_adc': soilRawAdc,
+      'soil_zone': soilZone?.wireValue,
       'vibration_delta': vibrationDelta,
       'air_temp': airTemp,
       'air_humidity': airHumidity,
@@ -188,6 +243,7 @@ class RealtimeTelemetry {
       'led_yellow': ledYellow,
       'led_red': ledRed,
       'buzzer_active': buzzerActive,
+      'sensor_fault': sensorFault,
       'timestamp': timestamp,
     };
   }
@@ -220,4 +276,23 @@ int? _asFlag(Object? value) {
     return value ? 1 : 0;
   }
   return _asInt(value);
+}
+
+bool? _asBool(Object? value) {
+  if (value is bool) {
+    return value;
+  }
+  if (value is num) {
+    return value != 0;
+  }
+  if (value is String) {
+    final normalized = value.trim().toLowerCase();
+    if (normalized == 'true' || normalized == '1') {
+      return true;
+    }
+    if (normalized == 'false' || normalized == '0') {
+      return false;
+    }
+  }
+  return null;
 }
