@@ -7,7 +7,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
+import 'features/notifications/domain/background_monitor_gateway.dart';
 import 'features/notifications/providers/notification_providers.dart';
 
 Future<void> main() async {
@@ -31,8 +33,14 @@ Future<void> main() async {
 
       // Cache pembacaan terakhir agar Dashboard masih punya data tersimpan
       // saat ponsel kehilangan koneksi (varian "Koneksi terputus").
+      // Guard terpisah mencegah error bila TerraMonitorService lebih dulu
+      // mengaktifkan persistence di proses yang sama.
       final database = FirebaseDatabase.instance;
-      database.setPersistenceEnabled(true);
+      try {
+        database.setPersistenceEnabled(true);
+      } on Object catch (error) {
+        debugPrint('TERRA: persistence Firebase sudah aktif: $error');
+      }
       await database.ref('realtime').keepSynced(true);
       await database
           .ref('history')
@@ -46,7 +54,19 @@ Future<void> main() async {
     }
   }
 
-  final notificationGateway = FlutterLocalNotificationGateway();
+  final BackgroundMonitorGateway backgroundMonitorGateway = AppConfig.useMock
+      ? const NoopBackgroundMonitorGateway()
+      : AndroidBackgroundMonitorGateway();
+  final notificationGateway = FlutterLocalNotificationGateway(
+    shouldSuppressDisplay: () {
+      if (AppConfig.useMock ||
+          !backgroundMonitorGateway.isMonitoringActiveSync) {
+        return false;
+      }
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      return lifecycle != null && lifecycle != AppLifecycleState.resumed;
+    },
+  );
   await notificationGateway.initialize();
 
   runApp(
@@ -54,6 +74,9 @@ Future<void> main() async {
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
+        backgroundMonitorGatewayProvider.overrideWithValue(
+          backgroundMonitorGateway,
+        ),
       ],
       child: TerraApp(startupError: startupError),
     ),

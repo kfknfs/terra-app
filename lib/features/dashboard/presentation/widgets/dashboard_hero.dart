@@ -192,6 +192,11 @@ class DashboardHero extends StatelessWidget {
           'tersambung kembali.';
     }
 
+    if (state.telemetry?.isSensorFault ?? false) {
+      return 'Gangguan sensor pada node (ADXL345 dan kelembapan tanah '
+          'terputus). Periksa sambungan perangkat keras.';
+    }
+
     return 'Menghubungkan ke Firebase dan menunggu pembacaan sensor pertama '
         'dari node.';
   }
@@ -205,13 +210,22 @@ class DashboardHero extends StatelessWidget {
       final effectiveLed = telemetry?.ledState ?? _defaultLedState(status);
       final ledLabel = _ledLabel(effectiveLed);
       final buzzerLabel = telemetry?.buzzerLabel ?? _defaultBuzzerLabel(status);
+      final buzzerActive = telemetry?.buzzerActive;
+      final isBuzzerOn = buzzerActive != null
+          ? buzzerActive != 0
+          : (status != null && status != TerraStatus.aman);
 
       return [
         _HeroChip(
           label: ledLabel,
           dotColor: dashboardLedColor(palette, effectiveLed),
         ),
-        _HeroChip(label: buzzerLabel, dotColor: condition.accent(palette)),
+        _HeroChip(
+          label: buzzerLabel,
+          dotColor: isBuzzerOn
+              ? condition.accent(palette)
+              : palette.dashboard.ledOff,
+        ),
       ];
     }
 
@@ -238,6 +252,16 @@ class DashboardHero extends StatelessWidget {
           label: 'Data tersimpan ${last == '-' ? '(tidak ada)' : last}',
           dotColor: palette.dashboard.offline,
         ),
+      ];
+    }
+
+    if (telemetry?.isSensorFault ?? false) {
+      return [
+        _HeroChip(
+          label: 'Firebase: terhubung',
+          dotColor: palette.dashboard.ledGreen,
+        ),
+        _HeroChip(label: 'Sensor: gangguan', dotColor: palette.danger),
       ];
     }
 

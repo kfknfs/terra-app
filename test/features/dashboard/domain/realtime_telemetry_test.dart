@@ -194,13 +194,16 @@ void main() {
     });
   });
 
-  test('toMap dapat dibaca kembali oleh fromMap', () {
+  test('toMap dapat dibaca kembali oleh fromMap termasuk field ESP32 ML baru', () {
     final asli = RealtimeTelemetry(
       status: TerraStatus.bahaya,
       roll: 14.2,
       pitch: 34.8,
+      tilt3d: 18.4,
+      tiltMed2s: 17.9,
       moisture: 83.1,
-      soilRawAdc: 629,
+      soilRawAdc: 1340,
+      soilZone: TerraSoilZone.basah,
       vibrationDelta: 0.46,
       airTemp: 27.8,
       airHumidity: 86.0,
@@ -208,6 +211,7 @@ void main() {
       ledYellow: 0,
       ledRed: 1,
       buzzerActive: 1,
+      sensorFault: false,
       timestamp: 1700000000000,
     );
 
@@ -216,13 +220,89 @@ void main() {
     expect(salinan.status, asli.status);
     expect(salinan.roll, asli.roll);
     expect(salinan.pitch, asli.pitch);
+    expect(salinan.tilt3d, asli.tilt3d);
+    expect(salinan.tiltMed2s, asli.tiltMed2s);
     expect(salinan.moisture, asli.moisture);
     expect(salinan.soilRawAdc, asli.soilRawAdc);
+    expect(salinan.soilZone, asli.soilZone);
     expect(salinan.vibrationDelta, asli.vibrationDelta);
     expect(salinan.airTemp, asli.airTemp);
     expect(salinan.airHumidity, asli.airHumidity);
     expect(salinan.ledRed, asli.ledRed);
     expect(salinan.buzzerActive, asli.buzzerActive);
+    expect(salinan.sensorFault, isFalse);
+    expect(salinan.isSensorFault, isFalse);
     expect(salinan.timestamp, asli.timestamp);
+  });
+
+  group('kontrak baru ESP32 produksi & ML 8 Des 2026', () {
+    test('membaca tilt_3d, tilt_med_2s, soil_zone, dan sensor_fault secara defensif', () {
+      final telemetry = RealtimeTelemetry.fromMap({
+        'status': 'WASPADA',
+        'roll': 4.2,
+        'pitch': 7.5,
+        'tilt_3d': 8.6,
+        'tilt_med_2s': '8.4',
+        'moisture': 48.2,
+        'soil_raw_adc': 2508,
+        'soil_zone': ' lembap ',
+        'sensor_fault': false,
+        'timestamp': 1700000000000,
+      });
+
+      expect(telemetry.status, TerraStatus.waspada);
+      expect(telemetry.tilt3d, 8.6);
+      expect(telemetry.tiltMed2s, 8.4);
+      expect(telemetry.soilZone, TerraSoilZone.lembap);
+      expect(telemetry.sensorFault, isFalse);
+      expect(telemetry.isSensorFault, isFalse);
+
+      expect(TerraSoilZone.parse('BASAH'), TerraSoilZone.basah);
+      expect(TerraSoilZone.parse('kering'), TerraSoilZone.kering);
+      expect(TerraSoilZone.parse('TIDAK_VALID'), isNull);
+    });
+
+    test('status FAULT dan sensor_fault true ditangani aman tanpa crash maupun dianggap AMAN', () {
+      final faultTelemetry = RealtimeTelemetry.fromMap({
+        'status': 'FAULT',
+        'sensor_fault': true,
+        'timestamp': 1700000000000,
+      });
+
+      expect(faultTelemetry.status, isNull);
+      expect(faultTelemetry.hasReading, isFalse);
+      expect(faultTelemetry.isFaultStatus, isTrue);
+      expect(faultTelemetry.sensorFault, isTrue);
+      expect(faultTelemetry.isSensorFault, isTrue);
+
+      final stringBoolTelemetry = RealtimeTelemetry.fromMap({
+        'status': 'AMAN',
+        'sensor_fault': 'true',
+        'timestamp': 1700000000000,
+      });
+      expect(stringBoolTelemetry.status, TerraStatus.aman);
+      expect(stringBoolTelemetry.isFaultStatus, isFalse);
+      expect(stringBoolTelemetry.sensorFault, isTrue);
+      expect(stringBoolTelemetry.isSensorFault, isTrue);
+    });
+
+    test('payload lama tanpa field ESP32 baru tetap backward-compatible', () {
+      final legacy = RealtimeTelemetry.fromMap({
+        'status': 'AMAN',
+        'roll': -2.3,
+        'pitch': 12.6,
+        'moisture': 45.2,
+        'timestamp': 1700000000000,
+      });
+
+      expect(legacy.status, TerraStatus.aman);
+      expect(legacy.hasReading, isTrue);
+      expect(legacy.tilt3d, isNull);
+      expect(legacy.tiltMed2s, isNull);
+      expect(legacy.soilZone, isNull);
+      expect(legacy.sensorFault, isNull);
+      expect(legacy.isFaultStatus, isFalse);
+      expect(legacy.isSensorFault, isFalse);
+    });
   });
 }

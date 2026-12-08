@@ -72,6 +72,12 @@ void main() {
     expect(alert.body, contains('21,7°'));
     expect(alert.body, contains('62,5%'));
     expect(alert.payload, 'status:WASPADA');
+    expect(alert.effectiveTiltText, '21,7°');
+    expect(alert.moistureText, '62,5%');
+    expect(alert.vibrationText, '0,18 g');
+    expect(alert.ledLabel, 'LED Kuning');
+    expect(alert.buzzerLabel, 'Buzzer: Beep 1x/detik');
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('pembacaan WASPADA berulang tidak menduplikasi notifikasi', () {
@@ -98,6 +104,12 @@ void main() {
     expect(alert.body, contains('34,8°'));
     expect(alert.body, contains('83,1%'));
     expect(alert.payload, 'status:BAHAYA');
+    expect(alert.effectiveTiltText, '34,8°');
+    expect(alert.moistureText, '83,1%');
+    expect(alert.vibrationText, '0,46 g');
+    expect(alert.ledLabel, 'LED Merah');
+    expect(alert.buzzerLabel, 'Buzzer: Kontinu');
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('perubahan BAHAYA ke AMAN tidak memicu notifikasi, lalu AMAN ke WASPADA memicu lagi', () {
@@ -176,6 +188,12 @@ void main() {
     expect(alert, isNotNull);
     expect(alert!.body, contains('kemiringan -'));
     expect(alert.body, contains('kelembapan -'));
+    expect(alert.effectiveTiltText, '-');
+    expect(alert.moistureText, '-');
+    expect(alert.vibrationText, '-');
+    expect(alert.ledLabel, isNull);
+    expect(alert.buzzerLabel, isNull);
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('reset mengosongkan status terakhir sehingga pembacaan berikutnya diperlakukan sebagai awal', () {
@@ -188,5 +206,89 @@ void main() {
     expect(tracker.lastLiveStatus, isNull);
     expect(tracker.evaluate(_liveState(TerraStatus.bahaya)), isNull);
     expect(tracker.lastLiveStatus, TerraStatus.bahaya);
+  });
+
+  test('evaluateDetailed memunculkan popupAlert saat cold-start WASPADA/BAHAYA tanpa mengirim notifikasi OS', () {
+    final amanTracker = StatusAlertTracker();
+    final amanEval = amanTracker.evaluateDetailed(_liveState(TerraStatus.aman));
+    expect(amanEval.systemNotification, isNull);
+    expect(amanEval.popupAlert, isNull);
+
+    final waspadaTracker = StatusAlertTracker();
+    final waspadaEval = waspadaTracker.evaluateDetailed(
+      _liveState(TerraStatus.waspada),
+    );
+    expect(waspadaEval.systemNotification, isNull);
+    expect(waspadaEval.popupAlert, isNotNull);
+    expect(waspadaEval.popupAlert!.previousStatus, isNull);
+    expect(waspadaEval.popupAlert!.currentStatus, TerraStatus.waspada);
+    expect(waspadaEval.popupAlert!.ledState, TerraLed.kuning);
+    expect(waspadaEval.popupAlert!.buzzerActive, isTrue);
+
+    final repeatedEval = waspadaTracker.evaluateDetailed(
+      _liveState(TerraStatus.waspada),
+    );
+    expect(repeatedEval.systemNotification, isNull);
+    expect(repeatedEval.popupAlert, isNull);
+
+    final staleTracker = StatusAlertTracker();
+    final staleEval = staleTracker.evaluateDetailed(
+      _nonLiveState(DashboardCondition.dataUsang, lastStatus: TerraStatus.bahaya),
+    );
+    expect(staleEval.systemNotification, isNull);
+    expect(staleEval.popupAlert, isNull);
+
+    final liveAfterStale = staleTracker.evaluateDetailed(
+      _liveState(TerraStatus.bahaya),
+    );
+    expect(liveAfterStale.systemNotification, isNull);
+    expect(liveAfterStale.popupAlert, isNotNull);
+    expect(liveAfterStale.popupAlert!.previousStatus, isNull);
+    expect(liveAfterStale.popupAlert!.currentStatus, TerraStatus.bahaya);
+    expect(liveAfterStale.popupAlert!.ledState, TerraLed.merah);
+    expect(liveAfterStale.popupAlert!.buzzerActive, isTrue);
+  });
+
+  test('fromNativeEmergencyPayload mem-parsing payload BAHAYA/WASPADA dan menolak AMAN/FAULT', () {
+    final bahaya = StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{
+      'status': 'BAHAYA',
+      'previous_status': 'WASPADA',
+      'roll': 16.4,
+      'pitch': -5.2,
+      'moisture': 78.5,
+      'vibration_delta': 0.35,
+      'led_red': 1,
+      'buzzer_active': 1,
+      'triggered_at_ms': dashboardTestNow.millisecondsSinceEpoch,
+    });
+    expect(bahaya, isNotNull);
+    expect(bahaya!.currentStatus, TerraStatus.bahaya);
+    expect(bahaya.previousStatus, TerraStatus.waspada);
+    expect(bahaya.effectiveTiltText, '16,4°');
+    expect(bahaya.moistureText, '78,5%');
+    expect(bahaya.vibrationText, '0,35 g');
+    expect(bahaya.ledState, TerraLed.merah);
+    expect(bahaya.buzzerActive, isTrue);
+
+    final minimalWaspada = StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{
+      'status': 'waspada',
+    });
+    expect(minimalWaspada, isNotNull);
+    expect(minimalWaspada!.currentStatus, TerraStatus.waspada);
+    expect(minimalWaspada.effectiveTiltText, '-');
+    expect(minimalWaspada.moistureText, '-');
+
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{'status': 'AMAN'}),
+      isNull,
+    );
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{'status': 'FAULT'}),
+      isNull,
+    );
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{}),
+      isNull,
+    );
   });
 }

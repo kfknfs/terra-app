@@ -80,6 +80,23 @@ class DashboardTiltCard extends StatelessWidget {
                 ],
               ),
             ),
+            if (telemetry?.tilt3d != null || telemetry?.tiltMed2s != null) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  if (telemetry?.tilt3d != null)
+                    _TiltInfoChip(
+                      label: 'Sudut 3D: ${formatAngle(telemetry!.tilt3d)}',
+                    ),
+                  if (telemetry?.tiltMed2s != null)
+                    _TiltInfoChip(
+                      label: 'Median 2 dtk: ${formatAngle(telemetry!.tiltMed2s)}',
+                    ),
+                ],
+              ),
+            ],
             if (!condition.isLive) ...[
               const SizedBox(height: 8),
               Text(
@@ -143,6 +160,39 @@ class _TiltAxisTile extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _TiltInfoChip extends StatelessWidget {
+  const _TiltInfoChip({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      decoration: BoxDecoration(
+        color: colors.chipSurface,
+        borderRadius: BorderRadius.circular(999),
+        border: Border.all(color: colors.chipBorder),
+      ),
+      child: Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(
+          fontSize: 11,
+          height: 1.15,
+          fontWeight: FontWeight.w600,
+          color: palette.textSecondary,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
     );
   }
 }

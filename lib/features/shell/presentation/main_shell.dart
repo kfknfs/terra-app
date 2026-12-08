@@ -1,11 +1,19 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
+import '../../ai_agent/presentation/ai_agent_screen.dart';
 import '../../auth/domain/app_user.dart';
+import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../history/presentation/history_screen.dart';
+import '../../notifications/domain/background_monitor_gateway.dart';
+import '../../notifications/domain/status_alert_tracker.dart';
+import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
 import 'widgets/terra_bottom_nav.dart';
 
@@ -25,11 +33,103 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   int _index = 0;
+  bool _alarmDialogOpen = false;
+  RawDialogRoute<void>? _alarmRoute;
+  StreamSubscription<String?>? _notifTapSub;
+  StreamSubscription<Map<String, Object?>>? _nativeAlarmSub;
+
+  @override
+  void initState() {
+    super.initState();
+    _notifTapSub = ref
+        .read(localNotificationGatewayProvider)
+        .onNotificationTap
+        .listen((_) {
+          if (mounted && _index != 0) {
+            setState(() => _index = 0);
+          }
+        });
+
+    final bgGateway = ref.read(backgroundMonitorGatewayProvider);
+    _nativeAlarmSub = bgGateway.onEmergencyAlarm.listen(_handleNativeAlarm);
+    unawaited(_initBackgroundMonitor(bgGateway));
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) {
+        return;
+      }
+      final pending = ref.read(activeAlarmAlertProvider);
+      if (pending != null && !_alarmDialogOpen) {
+        unawaited(_triggerHapticSafely(pending.currentStatus));
+        _scheduleOpenAlarmDialog();
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_notifTapSub?.cancel());
+    unawaited(_nativeAlarmSub?.cancel());
+    super.dispose();
+  }
+
+  Future<void> _initBackgroundMonitor(
+    BackgroundMonitorGateway bgGateway,
+  ) async {
+    final pending = await bgGateway.consumePendingEmergencyAlarm();
+    if (!mounted) {
+      return;
+    }
+    if (pending != null) {
+      _handleNativeAlarm(pending);
+    }
+
+    await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
+    if (!mounted) {
+      return;
+    }
+    final status = ref.read(backgroundMonitorStatusProvider);
+    if (status.isSupported && status.monitorEnabled) {
+      await bgGateway.startMonitoring();
+      if (mounted) {
+        await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
+      }
+    }
+  }
+
+  void _handleNativeAlarm(Map<String, Object?> payload) {
+    final alert = StatusAlertNotification.fromNativeEmergencyPayload(payload);
+    if (alert == null || !mounted) {
+      return;
+    }
+    if (_index != 0) {
+      setState(() => _index = 0);
+    }
+    ref.read(activeAlarmAlertProvider.notifier).show(alert);
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     ref.watch(statusAlertCoordinatorProvider);
+
+    ref.listen<StatusAlertNotification?>(activeAlarmAlertProvider, (
+      previous,
+      next,
+    ) {
+      if (next == null) {
+        _closeActiveAlarmRoute();
+        return;
+      }
+
+      if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
+        unawaited(_triggerHapticSafely(next.currentStatus));
+      }
+
+      if (!_alarmDialogOpen && mounted) {
+        _scheduleOpenAlarmDialog();
+      }
+    });
 
     return Scaffold(
       backgroundColor: palette.background,
@@ -38,6 +138,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         children: [
           DashboardScreen(user: widget.user),
           HistoryScreen(user: widget.user),
+          AiAgentScreen(user: widget.user),
           AboutScreen(user: widget.user),
         ],
       ),
@@ -50,5 +151,105 @@ class _MainShellState extends ConsumerState<MainShell> {
         },
       ),
     );
+  }
+
+  void _scheduleOpenAlarmDialog() {
+    if (_alarmDialogOpen || !mounted) {
+      return;
+    }
+    _alarmDialogOpen = true;
+
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || ref.read(activeAlarmAlertProvider) == null) {
+          _alarmDialogOpen = false;
+          return;
+        }
+        unawaited(_showAlarmDialog());
+      });
+    } else {
+      unawaited(_showAlarmDialog());
+    }
+  }
+
+  void _closeActiveAlarmRoute() {
+    final route = _alarmRoute;
+    if (route == null || !mounted || !route.isActive) {
+      return;
+    }
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
+  Future<void> _showAlarmDialog() async {
+    final route = RawDialogRoute<void>(
+      barrierDismissible: false,
+      barrierLabel: 'Peringatan status',
+      barrierColor: Colors.black.withValues(alpha: 0.72),
+      transitionDuration: const Duration(milliseconds: 280),
+      pageBuilder: (dialogContext, _, _) => StatusAlarmDialog(
+        isOnDashboard: _index == 0,
+        onOpenDashboard: () {
+          if (mounted && _index != 0) {
+            setState(() => _index = 0);
+          }
+        },
+      ),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (_, builtChild) {
+            final isReverse =
+                animation.status == AnimationStatus.reverse ||
+                animation.status == AnimationStatus.dismissed;
+            final curve = isReverse ? Curves.easeInCubic : Curves.easeOutCubic;
+            final t = curve.transform(animation.value).clamp(0.0, 1.0);
+            final faded = FadeTransition(
+              opacity: AlwaysStoppedAnimation<double>(t),
+              child: builtChild,
+            );
+            if (reduceMotion) {
+              return faded;
+            }
+            final minScale = isReverse ? 0.99 : 0.98;
+            return Transform.scale(
+              scale: minScale + (1.0 - minScale) * t,
+              child: faded,
+            );
+          },
+        );
+      },
+    );
+    _alarmRoute = route;
+    final bgGateway = ref.read(backgroundMonitorGatewayProvider);
+
+    try {
+      await Navigator.of(context, rootNavigator: true).push(route);
+    } finally {
+      _alarmDialogOpen = false;
+      if (identical(_alarmRoute, route)) {
+        _alarmRoute = null;
+      }
+      unawaited(bgGateway.clearLockScreenFlags());
+      if (mounted && ref.read(activeAlarmAlertProvider) != null) {
+        ref.read(activeAlarmAlertProvider.notifier).dismiss();
+      }
+    }
+  }
+
+  Future<void> _triggerHapticSafely(TerraStatus status) async {
+    try {
+      await ref.read(alarmHapticProvider)(status);
+    } on Object catch (error) {
+      debugPrint('TERRA: error memicu getaran alarm: $error');
+    }
   }
 }

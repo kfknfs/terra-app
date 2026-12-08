@@ -5,10 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/config/threshold_config.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_gateway.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_models.dart';
+import 'package:terra/features/ai_agent/presentation/ai_agent_screen.dart';
+import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/presentation/login_screen.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
@@ -22,7 +27,10 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
+import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
+import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
@@ -197,13 +205,30 @@ class _StaticDashboardRepository implements DashboardRepository {
     final vibration = math.max(0.0, baseVibration + wobble * 0.015).toDouble();
     final airTemp = baseTemp + wobble * 0.12;
     final airHumidity = (baseAirHum + wobble * 0.6).clamp(0.0, 100.0).toDouble();
+    final soilRawAdc =
+        (4095 - (moisture / 100.0) * (4095 - 800)).round().clamp(800, 4095);
+    final soilZone = soilRawAdc < ThresholdConfig.soilBasahMaxAdc
+        ? TerraSoilZone.basah
+        : (soilRawAdc < ThresholdConfig.soilLembapMaxAdc
+              ? TerraSoilZone.lembap
+              : TerraSoilZone.kering);
+    final baseTilt3d = switch (status) {
+      TerraStatus.aman => 1.2,
+      TerraStatus.waspada => 8.6,
+      TerraStatus.bahaya => 18.4,
+    };
+    final tilt3d = math.max(0.0, baseTilt3d + wobble * 0.25);
+    final tiltMed2s = math.max(0.0, tilt3d - 0.3);
 
     return RealtimeTelemetry(
       status: status,
       roll: roll,
       pitch: pitch,
+      tilt3d: tilt3d,
+      tiltMed2s: tiltMed2s,
       moisture: moisture,
-      soilRawAdc: (380 + moisture * 3).round(),
+      soilRawAdc: soilRawAdc,
+      soilZone: soilZone,
       vibrationDelta: vibration,
       airTemp: airTemp,
       airHumidity: airHumidity,
@@ -211,6 +236,7 @@ class _StaticDashboardRepository implements DashboardRepository {
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,
       buzzerActive: status == TerraStatus.aman ? 0 : 1,
+      sensorFault: false,
       timestamp: timestamp.millisecondsSinceEpoch,
     );
   }
@@ -225,6 +251,10 @@ Widget _shellPreviewApp({
   MockHistoryRepository? historyRepository,
   ThemeModeStorage? themeModeStorage,
   StatusAlertNotification? notificationOverlay,
+  StatusAlertNotification? popupAlarmOverlay,
+  BackgroundMonitorGateway? backgroundMonitorGateway,
+  TerraAiGateway? aiGateway,
+  AiAgentState? aiInitialState,
 }) {
   return ProviderScope(
     overrides: [
@@ -236,6 +266,15 @@ Widget _shellPreviewApp({
         historyRepositoryProvider.overrideWithValue(historyRepository),
       if (themeModeStorage != null)
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
+      if (backgroundMonitorGateway != null)
+        backgroundMonitorGatewayProvider.overrideWithValue(
+          backgroundMonitorGateway,
+        ),
+      if (aiGateway != null) terraAiGatewayProvider.overrideWithValue(aiGateway),
+      if (aiInitialState != null)
+        aiAgentControllerProvider.overrideWith(
+          () => _PreviewAiAgentController(aiInitialState),
+        ),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -251,6 +290,13 @@ Widget _shellPreviewApp({
               onChanged: (_) {},
             ),
           );
+          if (popupAlarmOverlay != null) {
+            return _withPopupAlarmOverlay(
+              scaffold,
+              popupAlarmOverlay,
+              isOnDashboard: navIndex == 0,
+            );
+          }
           if (notificationOverlay == null) {
             return scaffold;
           }
@@ -282,6 +328,47 @@ StatusAlertNotification _buildNotificationAlert(
 
   tracker.evaluate(liveFor(from));
   return tracker.evaluate(liveFor(to))!;
+}
+
+StatusAlertNotification _buildColdStartAlert(TerraStatus status) {
+  final tracker = StatusAlertTracker();
+  final liveState = DashboardViewState(
+    condition: switch (status) {
+      TerraStatus.aman => DashboardCondition.aman,
+      TerraStatus.waspada => DashboardCondition.waspada,
+      TerraStatus.bahaya => DashboardCondition.bahaya,
+    },
+    serverNow: _previewNow,
+    telemetry: _StaticDashboardRepository._readingFor(
+      status,
+      _previewNow,
+      phase: 0,
+    ),
+  );
+  return tracker.evaluateDetailed(liveState).popupAlert!;
+}
+
+Widget _withPopupAlarmOverlay(
+  Widget screen,
+  StatusAlertNotification alert, {
+  required bool isOnDashboard,
+}) {
+  return Stack(
+    children: [
+      screen,
+      Positioned.fill(
+        child: IgnorePointer(
+          child: ColoredBox(color: Colors.black.withValues(alpha: 0.72)),
+        ),
+      ),
+      Center(
+        child: StatusAlarmDialog(
+          alertOverride: alert,
+          isOnDashboard: isOnDashboard,
+        ),
+      ),
+    ],
+  );
 }
 
 Widget _withNotificationOverlay(Widget screen, StatusAlertNotification alert) {
@@ -734,7 +821,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -746,6 +833,132 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang Background Monitor (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 3,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.dark),
+        backgroundMonitorGateway: const NoopBackgroundMonitorGateway(
+          initialStatus: BackgroundMonitorStatus(
+            isSupported: true,
+            isRunning: true,
+            monitorEnabled: true,
+            notificationsEnabled: true,
+            overlayEnabled: false,
+            fullScreenIntentEnabled: false,
+            ignoringBatteryOptimizations: true,
+            androidSdkInt: 34,
+          ),
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang Background Monitor (Terang)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 3,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.light),
+        backgroundMonitorGateway: const NoopBackgroundMonitorGateway(
+          initialStatus: BackgroundMonitorStatus(
+            isSupported: true,
+            isRunning: true,
+            monitorEnabled: true,
+            notificationsEnabled: true,
+            overlayEnabled: true,
+            fullScreenIntentEnabled: true,
+            ignoringBatteryOptimizations: false,
+            androidSdkInt: 34,
+          ),
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_light.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_light.png'),
     );
   });
 
@@ -898,4 +1111,171 @@ void main() {
       matchesGoldenFile('../build/ui_previews/notif_riwayat_bahaya_dark.png'),
     );
   });
+
+  testWidgets('render preview Pop-Up Alarm WASPADA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.aman,
+          TerraStatus.waspada,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_waspada_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm BAHAYA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm BAHAYA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_bahaya_light.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm Lintas Tab Riwayat (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+    final histRepo = MockHistoryRepository(anchor: _previewNow);
+    addTearDown(histRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 1,
+        body: const HistoryScreen(user: user),
+        dashboardRepository: dashRepo,
+        historyRepository: histRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(
+        '../build/ui_previews/popup_alarm_riwayat_bahaya_dark.png',
+      ),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm Cold-Start BAHAYA (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildColdStartAlert(TerraStatus.bahaya),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(
+        '../build/ui_previews/popup_alarm_cold_start_bahaya_dark.png',
+      ),
+    );
+  });
+}
+
+class _PreviewAiAgentController extends AiAgentController {
+  _PreviewAiAgentController(this._preset);
+
+  final AiAgentState _preset;
+
+  @override
+  AiAgentState build() => _preset;
+}
+
+AiAgentState _previewAiState() {
+  return AiAgentState(
+    messages: [
+      AiChatMessage(
+        id: 'u1',
+        role: AiMessageRole.user,
+        text: 'Analisis kondisi lereng saat ini dan langkah mitigasi sekarang',
+        timestamp: _previewNow.subtract(const Duration(minutes: 1)),
+        usedLiveContext: true,
+      ),
+      AiChatMessage(
+        id: 'a1',
+        role: AiMessageRole.assistant,
+        text:
+            'Status resmi Node-01 adalah WASPADA (kemiringan 21,7°, lembap 62,5%). '
+            'Pantau retakan tanah, siapkan tas siaga, dan bersiap evakuasi bila '
+            'status naik ke BAHAYA.',
+        timestamp: _previewNow,
+        source: AiReplySource.gemini,
+        usedLiveContext: true,
+      ),
+    ],
+  );
 }

@@ -3,6 +3,17 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Izin notifikasi lokal pada Android 13 (API 33) ke atas. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Izin getar untuk notifikasi dan peringatan darurat di Android. -->
+    <uses-permission android:name="android.permission.VIBRATE"/>
+    <!-- Layanan latar depan agar pemantauan Firebase RTDB tetap hidup saat app ditutup dari Recent Apps. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <!-- Izin membunyikan alarm layar penuh dan memunculkan pop-up darurat BAHAYA di atas layar/aplikasi lain. -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT"/>
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <application
         android:label="TERRA"
@@ -35,6 +46,28 @@
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
+
+        <service
+            android:name=".TerraMonitorService"
+            android:enabled="true"
+            android:exported="false"
+            android:stopWithTask="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Pemantauan telemetri lereng Firebase RTDB secara real-time untuk memunculkan alarm dan pop-up darurat BAHAYA saat aplikasi ditutup." />
+        </service>
+
+        <receiver
+            android:name=".TerraMonitorRestartReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="com.aphelion.terra.ACTION_RESTART_MONITOR" />
+            </intent-filter>
+        </receiver>
     </application>
     <!-- Required to query activities that can process text, see:
          https://developer.android.com/training/package-visibility and

@@ -12,6 +12,7 @@ import 'package:terra/features/dashboard/presentation/widgets/dashboard_connecti
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_metric_grid.dart';
+import 'package:terra/features/dashboard/presentation/widgets/dashboard_moisture_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_tilt_card.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
@@ -516,5 +517,103 @@ void main() {
     expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
     final airCard = find.byType(DashboardAirCard);
     expect(find.descendant(of: airCard, matching: find.text('-')), findsNWidgets(2));
+  });
+
+  testWidgets('DashboardTiltCard, DashboardMoistureCard, dan DashboardHero menyinkronkan field baru ESP32 dan aman saat null atau FAULT', (
+    tester,
+  ) async {
+    for (final theme in [AppTheme.dark, AppTheme.light]) {
+      _setSize(tester, const Size(360, 640));
+      final repo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.bahaya),
+      );
+      addTearDown(repo.dispose);
+
+      await tester.pumpWidget(_dashboardApp(repository: repo, theme: theme));
+      await _pumpDashboard(tester);
+
+      expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
+      final tiltCard = find.byType(DashboardTiltCard);
+      expect(
+        find.descendant(of: tiltCard, matching: find.text('Sudut 3D: 18,4°')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: tiltCard,
+          matching: find.text('Median 2 dtk: 17,9°'),
+        ),
+        findsOneWidget,
+      );
+
+      expect(
+        await _scrollUntilText(tester, 'Sensor Kelembapan Tanah'),
+        isTrue,
+      );
+      final moistureCard = find.byType(DashboardMoistureCard);
+      expect(
+        find.descendant(of: moistureCard, matching: find.text('Zona: Basah')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    }
+
+    _setSize(tester, const Size(360, 640));
+    final legacyRepo = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry.fromMap({
+        'status': 'AMAN',
+        'roll': -2.3,
+        'pitch': 12.6,
+        'moisture': 45.2,
+        'vibration_delta': 0.02,
+        'timestamp': dashboardTestNow.millisecondsSinceEpoch,
+      }),
+    );
+    addTearDown(legacyRepo.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: legacyRepo, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
+    expect(find.textContaining('Sudut 3D'), findsNothing);
+    expect(find.textContaining('Median 2 dtk'), findsNothing);
+    expect(
+      await _scrollUntilText(tester, 'Sensor Kelembapan Tanah'),
+      isTrue,
+    );
+    expect(find.textContaining('Zona:'), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump();
+
+    _setSize(tester, const Size(360, 640));
+    final faultRepo = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry.fromMap({
+        'status': 'FAULT',
+        'sensor_fault': true,
+        'timestamp': dashboardTestNow.millisecondsSinceEpoch,
+      }),
+    );
+    addTearDown(faultRepo.dispose);
+
+    await tester.pumpWidget(
+      _dashboardApp(repository: faultRepo, theme: AppTheme.dark),
+    );
+    await _pumpDashboard(tester);
+
+    expect(find.text('MENUNGGU DATA'), findsOneWidget);
+    expect(find.text('Sensor: gangguan'), findsOneWidget);
+    expect(
+      find.textContaining('Gangguan sensor pada node'),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: find.byType(DashboardHero), matching: find.text('AMAN')),
+      findsNothing,
+    );
   });
 }

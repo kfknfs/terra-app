@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../../../core/config/threshold_config.dart';
 import '../domain/dashboard_repository.dart';
 import '../domain/mock_scenario.dart';
 import '../domain/realtime_telemetry.dart';
@@ -212,13 +213,28 @@ class MockDashboardRepository implements DashboardRepository {
     final adjustedAirHumidity = (airHumidity + wobble * 0.5)
         .clamp(0, 100)
         .toDouble();
+    final soilRawAdc =
+        (4095 - (adjustedMoisture / 100.0) * (4095 - 800)).round().clamp(
+          800,
+          4095,
+        );
+    final soilZone = soilRawAdc < ThresholdConfig.soilBasahMaxAdc
+        ? TerraSoilZone.basah
+        : (soilRawAdc < ThresholdConfig.soilLembapMaxAdc
+              ? TerraSoilZone.lembap
+              : TerraSoilZone.kering);
+    final tilt3d = math.max(adjustedRoll.abs(), adjustedPitch.abs());
+    final tiltMed2s = math.max(0.0, tilt3d - 0.3);
 
     return RealtimeTelemetry(
       status: status,
       roll: adjustedRoll,
       pitch: adjustedPitch,
+      tilt3d: tilt3d,
+      tiltMed2s: tiltMed2s,
       moisture: adjustedMoisture,
-      soilRawAdc: (380 + adjustedMoisture * 3).round(),
+      soilRawAdc: soilRawAdc,
+      soilZone: soilZone,
       vibrationDelta: adjustedVibration,
       airTemp: adjustedAirTemp,
       airHumidity: adjustedAirHumidity,
@@ -226,6 +242,7 @@ class MockDashboardRepository implements DashboardRepository {
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,
       buzzerActive: status == TerraStatus.aman ? 0 : 1,
+      sensorFault: false,
       timestamp: timestamp.millisecondsSinceEpoch,
     );
   }

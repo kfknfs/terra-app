@@ -1,7 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/config/threshold_config.dart';
 import 'package:terra/features/dashboard/domain/dashboard_condition.dart';
 import 'package:terra/features/dashboard/domain/dashboard_view_state.dart';
+import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 
@@ -142,5 +144,49 @@ void main() {
 
     expect(repository.retryCount, 1);
     expect(_state(container).condition, DashboardCondition.aman);
+  });
+
+  test('ambang ML dan kapasitas buffer tren 2 Hz sesuai firmware ESP32', () async {
+    expect(ThresholdConfig.tiltWaspada, 3.0);
+    expect(ThresholdConfig.tiltBahaya, 14.0);
+    expect(ThresholdConfig.tiltBahayaNormal, 16.0);
+    expect(ThresholdConfig.soilBasahMaxAdc, 1809);
+    expect(ThresholdConfig.soilLembapMaxAdc, 3369);
+    expect(ThresholdConfig.maxTrendPoints, 1200);
+
+    final start = dashboardTestNow.subtract(const Duration(seconds: 225));
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: start),
+    );
+    final container = _container(repository, () => dashboardTestNow);
+    await _flush();
+
+    for (var i = 1; i < 450; i++) {
+      repository.emitTelemetry(
+        telemetryFor(
+          TerraStatus.aman,
+          at: start.add(Duration(milliseconds: i * 500)),
+        ),
+      );
+    }
+    await _flush();
+
+    expect(_state(container).trend.length, 450);
+  });
+
+  test('status FAULT dengan sensor_fault true tetap menungguData dan tidak dianggap AMAN', () async {
+    final repository = FakeDashboardRepository(
+      telemetry: RealtimeTelemetry.fromMap({
+        'status': 'FAULT',
+        'sensor_fault': true,
+        'timestamp': dashboardTestNow.millisecondsSinceEpoch,
+      }),
+    );
+    final container = _container(repository, () => dashboardTestNow);
+    await _flush();
+
+    expect(_state(container).condition, DashboardCondition.menungguData);
+    expect(_state(container).hasReading, isFalse);
+    expect(_state(container).telemetry?.isSensorFault, isTrue);
   });
 }

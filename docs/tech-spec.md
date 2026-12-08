@@ -22,12 +22,12 @@ TERRA (Tracking Earth Risk & Real-time Alert) adalah aplikasi Android untuk mema
 
 ## 2. Ruang Lingkup
 
-**Dalam lingkup:** login Google, Dashboard dengan 6 kondisi (Live per status, Menunggu data, Koneksi terputus, Data usang), Riwayat, Tentang (tema, profil, keluar), notifikasi lokal saat aplikasi berjalan, tema Gelap/Terang/Sistem.
+**Dalam lingkup:** login Google, Dashboard dengan 6 kondisi (Live per status, Menunggu data, Koneksi terputus, Data usang), Riwayat, Asisten AI TERRA (analisis sensor real-time, ringkasan riwayat 24 jam, dan panduan mitigasi via Gemini API `--dart-define=GEMINI_API_KEY` dengan fallback lokal), Tentang (tema, pemantauan latar, profil, keluar), notifikasi lokal, dan tema Gelap/Terang/Sistem.
 
 **Di luar lingkup untuk sekarang:**
 
 - Layar Data Collection (JSON belum punya field `mode` atau `label`).
-- Notifikasi saat aplikasi benar-benar tertutup. Itu butuh FCM dan Cloud Functions, dan Cloud Functions mungkin memerlukan paket Firebase berbayar `[TBD: verifikasi di dokumentasi Firebase]`.
+- Notifikasi saat aplikasi dihentikan paksa via Force Stop Android (`FLAG_STOPPED`) atau mati total tanpa proses layanan (untuk skenario tersebut baru bisa memakai FCM + Cloud Functions bila kelak ditambahkan). Pemantauan latar saat aplikasi ditutup dari Recent Apps ditangani oleh `TerraMonitorService` (Android Foreground Service).
 - iOS, kontrol aktuator dari aplikasi, dan penyimpanan tren di server.
 
 ## 3. Kontrak Data Firebase
@@ -127,7 +127,7 @@ Pilihan tema: Terang, Gelap, Sistem (default Sistem), disimpan di perangkat. Tek
 7. **Sensor Kelembapan Tanah:** nilai dan bar 0 sampai 100.
 8. **Ambang Batas Status:** kartu penjelas tiga level.
 9. **Latensi dan Update terakhir.**
-10. **Bottom navigation:** Dashboard, Riwayat, Tentang.
+10. **Bottom navigation:** Dashboard, Riwayat, Asisten, Tentang.
 
 ### 5.3 Koreksi Figma yang perlu dilakukan (karena data dan sensor berubah)
 
@@ -183,7 +183,7 @@ lib/
 
 - **Tren 5 menit:** buffer di memori aplikasi, diisi dari stream (maksimal sekitar 300 titik pada 1 Hz). Buffer hilang saat aplikasi ditutup. Alternatif adalah node `/trend` yang diisi firmware `[TBD: Jizdan]`.
 - **Offline:** aktifkan `FirebaseDatabase.instance.setPersistenceEnabled(true)` dan `keepSynced(true)` pada `/realtime` agar nilai terakhir tersedia tanpa internet. Perilaku ini harus diuji langsung.
-- **Notifikasi lokal:** dikirim hanya saat `status` **berubah** menjadi WASPADA atau BAHAYA (bandingkan dengan nilai sebelumnya), tidak pada data pertama setelah aplikasi dibuka, dan hanya bekerja selama proses aplikasi hidup. Android 13 ke atas butuh izin notifikasi.
+- **Notifikasi lokal & layanan latar Android:** saat aplikasi aktif di foreground/background proses Flutter, notifikasi dikirim ketika `status` **berubah** menjadi WASPADA atau BAHAYA (bukan pada data pertama setelah aplikasi dibuka). Ketika aplikasi ditutup dari Recent Apps dan pengguna tetap login, `TerraMonitorService` (Foreground Service `specialUse`) memantau `/realtime` langsung dan memunculkan alarm layar penuh / pop-up darurat `BAHAYA` (dengan izin Notifikasi, Pop-Up di Atas Aplikasi, dan Layar Penuh Darurat). Catatan: penghentian lewat **Force Stop** di Pengaturan Android memberi status `FLAG_STOPPED` dari sistem Android sehingga seluruh service ditahan hingga pengguna membuka aplikasi lagi.
 - **Penanganan error:** `permission-denied` (aturan atau belum login) menampilkan pesan yang jelas. Data yang gagal diparse dicatat di log dan dilewati.
 
 ## 7. Spesifikasi Layar dan Kriteria Penerimaan

@@ -1,41 +1,195 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../dashboard/domain/dashboard_view_state.dart';
+import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../domain/background_monitor_gateway.dart';
 import '../domain/local_notification_gateway.dart';
 import '../domain/status_alert_tracker.dart';
+
+/// Fungsi pemicu getaran saat pop-up peringatan darurat muncul.
+typedef AlarmHapticTrigger = Future<void> Function(TerraStatus status);
+
+/// Pemicu getaran default. Dapat di-override saat pengujian.
+final alarmHapticProvider = Provider<AlarmHapticTrigger>(
+  (ref) => _defaultAlarmHaptic,
+);
+
+/// Menyimpan peringatan status aktif untuk pop-up alarm di dalam aplikasi.
+final activeAlarmAlertProvider =
+    NotifierProvider.autoDispose<
+      ActiveAlarmAlertNotifier,
+      StatusAlertNotification?
+    >(ActiveAlarmAlertNotifier.new);
+
+class ActiveAlarmAlertNotifier extends Notifier<StatusAlertNotification?> {
+  @override
+  StatusAlertNotification? build() => null;
+
+  void show(StatusAlertNotification alert) {
+    final current = state;
+    if (current != null &&
+        current.currentStatus == alert.currentStatus &&
+        alert.previousStatus == null &&
+        current.previousStatus != null) {
+      state = StatusAlertNotification(
+        id: alert.id,
+        previousStatus: current.previousStatus,
+        currentStatus: alert.currentStatus,
+        title: alert.title,
+        body: alert.body,
+        payload: alert.payload,
+        effectiveTiltText: alert.effectiveTiltText,
+        moistureText: alert.moistureText,
+        vibrationText: alert.vibrationText,
+        ledLabel: alert.ledLabel,
+        ledState: alert.ledState,
+        buzzerLabel: alert.buzzerLabel,
+        buzzerActive: alert.buzzerActive,
+        triggeredAt: alert.triggeredAt ?? current.triggeredAt,
+      );
+      return;
+    }
+    state = alert;
+  }
+
+  /// Menyegarkan angka sensor dan status aktuator di dialog yang terbuka.
+  void refreshTelemetry(DashboardViewState viewState) {
+    final current = state;
+    if (current == null ||
+        !viewState.condition.isLive ||
+        viewState.condition.status != current.currentStatus) {
+      return;
+    }
+    state = current.copyWithTelemetry(viewState);
+  }
+
+  void dismiss() {
+    state = null;
+  }
+}
 
 /// Gateway notifikasi lokal aktif. Di-override pada `main.dart` atau test.
 final localNotificationGatewayProvider = Provider<LocalNotificationGateway>(
   (ref) => const NoopLocalNotificationGateway(),
 );
 
-/// Mengamati perubahan status Dashboard dan memicu notifikasi lokal ketika
-/// status berubah menjadi WASPADA atau BAHAYA selama proses aplikasi hidup.
+/// Gateway pemantauan latar native Android. Di-override pada `main.dart`.
+final backgroundMonitorGatewayProvider = Provider<BackgroundMonitorGateway>(
+  (ref) => const NoopBackgroundMonitorGateway(),
+);
+
+/// Status layanan latar & izin Android untuk ditampilkan di halaman Tentang.
+final backgroundMonitorStatusProvider =
+    NotifierProvider<
+      BackgroundMonitorStatusController,
+      BackgroundMonitorStatus
+    >(BackgroundMonitorStatusController.new);
+
+class BackgroundMonitorStatusController
+    extends Notifier<BackgroundMonitorStatus> {
+  bool _disposed = false;
+
+  @override
+  BackgroundMonitorStatus build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    return ref.read(backgroundMonitorGatewayProvider).initialStatus;
+  }
+
+  Future<void> refresh() async {
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+    final next = await gateway.getStatus();
+    if (!_disposed) {
+      state = next;
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+    if (enabled) {
+      await gateway.startMonitoring(enable: true);
+    } else {
+      await gateway.stopMonitoring(persistDisable: true);
+    }
+    final next = await gateway.getStatus();
+    if (!_disposed) {
+      state = next;
+    }
+  }
+}
+
+/// Mengamati perubahan status Dashboard dan memicu notifikasi lokal serta
+/// pop-up alarm ketika status berubah menjadi WASPADA atau BAHAYA.
 final statusAlertCoordinatorProvider =
     Provider.autoDispose<StatusAlertTracker>((ref) {
       final gateway = ref.watch(localNotificationGatewayProvider);
+      final activeAlarm = ref.watch(activeAlarmAlertProvider.notifier);
       final tracker = StatusAlertTracker();
+      var disposed = false;
 
       unawaited(_requestPermissionSafely(gateway));
 
-      // Jadikan pembacaan awal sebagai baseline agar pembukaan awal app tidak
-      // pernah langsung memicu notifikasi.
-      tracker.evaluate(ref.read(dashboardViewModelProvider));
+      // Evaluasi kondisi awal: notifikasi tray tidak pernah dikirim saat app
+      // baru dibuka, tetapi pop-up alarm tetap muncul bila status aktif sudah
+      // WASPADA atau BAHAYA.
+      final initial = tracker.evaluateDetailed(
+        ref.read(dashboardViewModelProvider),
+      );
+      if (initial.popupAlert != null) {
+        Future<void>.microtask(() {
+          if (!disposed) {
+            activeAlarm.show(initial.popupAlert!);
+          }
+        });
+      }
 
       ref.listen<DashboardViewState>(dashboardViewModelProvider, (_, next) {
-        final alert = tracker.evaluate(next);
-        if (alert != null) {
-          unawaited(_showAlertSafely(gateway, alert));
+        final evaluation = tracker.evaluateDetailed(next);
+        if (next.condition.isLive && next.condition.status == TerraStatus.aman) {
+          activeAlarm.dismiss();
+        } else if (evaluation.popupAlert != null) {
+          activeAlarm.show(evaluation.popupAlert!);
+        } else if (next.condition.isLive &&
+            ref.read(activeAlarmAlertProvider)?.currentStatus ==
+                next.condition.status) {
+          activeAlarm.refreshTelemetry(next);
+        }
+
+        final notification = evaluation.systemNotification;
+        if (notification != null) {
+          unawaited(_showAlertSafely(gateway, notification));
         }
       });
 
-      ref.onDispose(tracker.reset);
+      ref.onDispose(() {
+        disposed = true;
+        tracker.reset();
+      });
       return tracker;
     });
+
+Future<void> _defaultAlarmHaptic(TerraStatus status) async {
+  try {
+    if (status == TerraStatus.bahaya) {
+      await HapticFeedback.vibrate();
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      await HapticFeedback.heavyImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 140));
+      await HapticFeedback.vibrate();
+    } else if (status == TerraStatus.waspada) {
+      await HapticFeedback.mediumImpact();
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      await HapticFeedback.mediumImpact();
+    }
+  } on Object catch (error) {
+    debugPrint('TERRA: error memicu getaran alarm: $error');
+  }
+}
 
 Future<void> _requestPermissionSafely(LocalNotificationGateway gateway) async {
   try {
