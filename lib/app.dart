@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/bootstrap/app_bootstrap.dart';
+import 'core/bootstrap/terra_splash_gate.dart';
 import 'core/theme/app_theme.dart';
 import 'core/theme/terra_palette.dart';
 import 'core/theme/theme_mode_provider.dart';
@@ -16,15 +18,27 @@ TextScaler clampTerraTextScaler(MediaQueryData media) {
 }
 
 class TerraApp extends ConsumerWidget {
-  const TerraApp({super.key, this.startupError});
+  const TerraApp({
+    super.key,
+    this.startupError,
+    this.bootstrapTask,
+    this.splashMinDuration = const Duration(milliseconds: 1800),
+  });
 
   /// Kesalahan inisialisasi Firebase, jika ada.
   final Object? startupError;
+
+  /// Tugas inisialisasi non-blocking yang dijalankan sambil menampilkan splash.
+  final AppBootstrapTask? bootstrapTask;
+
+  /// Durasi minimum layar splash bermerk sebelum masuk ke `AuthGate`.
+  final Duration splashMinDuration;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final startupError = this.startupError;
     final themeMode = ref.watch(themeModeProvider);
+    final task = bootstrapTask;
 
     return MaterialApp(
       title: 'TERRA',
@@ -39,9 +53,17 @@ class TerraApp extends ConsumerWidget {
           child: child ?? const SizedBox.shrink(),
         );
       },
-      home: startupError == null
-          ? const AuthGate()
-          : const _StartupErrorScreen(),
+      home: task != null
+          ? TerraSplashGate(
+              bootstrapTask: task,
+              minDuration: splashMinDuration,
+              childBuilder: (bootstrapError) => bootstrapError == null
+                  ? const AuthGate()
+                  : const _StartupErrorScreen(),
+            )
+          : (startupError == null
+                ? const AuthGate()
+                : const _StartupErrorScreen()),
     );
   }
 }

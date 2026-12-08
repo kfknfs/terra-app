@@ -1,13 +1,18 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/terra_palette.dart';
 import '../../../core/utils/number_format.dart';
+import '../../../core/widgets/terra_skeleton.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/presentation/widgets/dashboard_card.dart';
 import '../../dashboard/presentation/widgets/dashboard_header.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../data/history_export_gateway.dart';
+import '../domain/history_csv_exporter.dart';
 import '../domain/history_entry.dart';
 import '../domain/history_filter.dart';
 import '../providers/history_providers.dart';
@@ -15,21 +20,75 @@ import 'widgets/history_entry_card.dart';
 import 'widgets/history_filter_bar.dart';
 
 /// Layar tab Riwayat yang menampilkan 10 perubahan status terbaru dari
-/// `/history` lengkap dengan filter Semua, Aman, Waspada, dan Bahaya.
-class HistoryScreen extends ConsumerWidget {
+/// `/history` lengkap dengan filter Semua, Aman, Waspada, dan Bahaya serta
+/// ekspor CSV laporan kejadian.
+class HistoryScreen extends ConsumerStatefulWidget {
   const HistoryScreen({super.key, required this.user, this.onOpenAbout});
 
   final AppUser user;
   final VoidCallback? onOpenAbout;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<HistoryScreen> createState() => _HistoryScreenState();
+}
+
+class _HistoryScreenState extends ConsumerState<HistoryScreen> {
+  bool _isExporting = false;
+
+  Future<void> _exportCsv(List<HistoryEntry> entries) async {
+    if (_isExporting || entries.isEmpty) {
+      return;
+    }
+    setState(() => _isExporting = true);
+    try {
+      final now = ref.read(clockProvider)();
+      final outcome = await ref.read(historyExportGatewayProvider).exportCsv(
+        fileName: buildHistoryCsvFileName(now),
+        csvContent: buildHistoryCsv(entries),
+        subject: 'Laporan Riwayat TERRA (${entries.length} entri)',
+      );
+      if (!mounted) {
+        return;
+      }
+      final message = outcome == HistoryExportOutcome.shared
+          ? 'Laporan CSV siap dibagikan.'
+          : 'Laporan CSV disalin ke papan klip.';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(message)));
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal ekspor CSV: $error');
+      if (!mounted) {
+        return;
+      }
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Gagal mengekspor laporan CSV. Coba beberapa saat lagi.',
+            ),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _isExporting = false);
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final condition = ref.watch(
       dashboardViewModelProvider.select((state) => state.condition),
     );
     final historyAsync = ref.watch(historyEntriesProvider);
     final activeFilter = ref.watch(historyFilterProvider);
+    final exportable = historyAsync.maybeWhen(
+      data: (entries) => filterHistoryEntries(entries, activeFilter),
+      orElse: () => const <HistoryEntry>[],
+    );
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -41,20 +100,38 @@ class HistoryScreen extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
             DashboardHeader(
-              user: user,
+              user: widget.user,
               condition: condition,
-              onAvatarTap: onOpenAbout,
+              onAvatarTap: widget.onOpenAbout,
             ),
             const SizedBox(height: 20),
-            Text(
-              'Riwayat Status',
-              style: TextStyle(
-                fontSize: 26,
-                height: 1.1,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.5,
-                color: palette.textPrimary,
-              ),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Riwayat Status',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 26,
+                        height: 1.1,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.5,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                _ExportCsvButton(
+                  enabled: !_isExporting && exportable.isNotEmpty,
+                  isExporting: _isExporting,
+                  onPressed: () => unawaited(_exportCsv(exportable)),
+                ),
+              ],
             ),
             const SizedBox(height: 5),
             Text(
@@ -219,6 +296,62 @@ class _InfoNote extends StatelessWidget {
   }
 }
 
+class _ExportCsvButton extends StatelessWidget {
+  const _ExportCsvButton({
+    required this.enabled,
+    required this.isExporting,
+    required this.onPressed,
+  });
+
+  final bool enabled;
+  final bool isExporting;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+
+    return Tooltip(
+      message: 'Ekspor riwayat ke CSV',
+      child: OutlinedButton.icon(
+        onPressed: enabled ? onPressed : null,
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 44),
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          backgroundColor: colors.card,
+          foregroundColor: palette.accent,
+          disabledForegroundColor: palette.textMuted.withValues(alpha: 0.55),
+          side: BorderSide(
+            color: enabled
+                ? palette.accent.withValues(alpha: 0.36)
+                : colors.cardBorder,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(999),
+          ),
+          tapTargetSize: MaterialTapTargetSize.padded,
+        ),
+        icon: isExporting
+            ? SizedBox.square(
+                dimension: 14,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: palette.accent,
+                ),
+              )
+            : const Icon(Icons.ios_share_rounded, size: 15),
+        label: Text(
+          isExporting ? 'Menyiapkan...' : 'Ekspor CSV',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+        ),
+      ),
+    );
+  }
+}
+
 class _LoadingCard extends StatelessWidget {
   const _LoadingCard({required this.palette});
 
@@ -226,29 +359,40 @@ class _LoadingCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return DashboardCard(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 34),
-      child: Column(
-        children: [
-          SizedBox(
-            width: 24,
-            height: 24,
-            child: CircularProgressIndicator(
-              strokeWidth: 2.5,
-              color: palette.accent,
-            ),
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        DashboardCard(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 18,
+                height: 18,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.2,
+                  color: palette.accent,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Memuat riwayat status...',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 12),
-          Text(
-            'Memuat riwayat status...',
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: palette.textSecondary,
-            ),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 12),
+        const TerraHistorySkeletonList(),
+      ],
     );
   }
 }

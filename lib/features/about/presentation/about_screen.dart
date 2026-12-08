@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/threshold_config.dart';
 import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../../core/theme/theme_mode_provider.dart';
@@ -69,6 +70,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             _AppUpdateCard(state: updateState),
             const SizedBox(height: 12),
             const _ChangelogCard(),
+            const SizedBox(height: 12),
+            const _CalibrationThresholdCard(),
             const SizedBox(height: 12),
             const _ReferenceCard(),
             const SizedBox(height: 12),
@@ -1233,6 +1236,132 @@ class _ChangelogReleaseTile extends StatelessWidget {
               ],
             ),
           ],
+        ],
+      ),
+    );
+  }
+}
+
+class _CalibrationThresholdCard extends StatelessWidget {
+  const _CalibrationThresholdCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final items = [
+      (
+        label: 'Kemiringan WASPADA (ADXL345)',
+        value:
+            '>= ${formatAngle(ThresholdConfig.tiltWaspada)} '
+            '(jendela 2 dtk, histeresis ${formatAngle(ThresholdConfig.tiltHysteresis)})',
+        color: palette.warning,
+      ),
+      (
+        label: 'Kemiringan BAHAYA (ADXL345)',
+        value:
+            'Tanah BASAH >= ${formatAngle(ThresholdConfig.tiltBahaya)} · '
+            'LEMBAP/KERING >= ${formatAngle(ThresholdConfig.tiltBahayaNormal)}',
+        color: palette.danger,
+      ),
+      (
+        label: 'Zonasi Kelembapan (K-Means 1D)',
+        value:
+            'BASAH < ${ThresholdConfig.soilBasahMaxAdc} ADC '
+            '(>= ${formatPercent(ThresholdConfig.moistureBahaya)}) · '
+            'LEMBAP < ${ThresholdConfig.soilLembapMaxAdc} ADC '
+            '(>= ${formatPercent(ThresholdConfig.moistureWaspada)})',
+        color: colors.chartMoisture,
+      ),
+      (
+        label: 'Getaran & Batas Data Usang',
+        value:
+            'Kejadian getaran > ${formatGram(ThresholdConfig.vibrationEventThreshold)} · '
+            'Usang > ${ThresholdConfig.dataStaleAfter.inSeconds} dtk · '
+            'Tren ${ThresholdConfig.trendWindow.inMinutes} mnt',
+        color: palette.accent,
+      ),
+    ];
+
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DashboardSectionHeader(
+            icon: Icons.tune_rounded,
+            title: 'Ambang Kalibrasi ML ESP32',
+            color: palette.accent,
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Referensi batas keputusan firmware ESP32 dari kalibrasi akuarium '
+            '10 sesi (status UI tetap passthrough langsung dari node).',
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.45,
+              color: palette.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < items.length; i++) ...[
+                  if (i > 0) ...[
+                    const SizedBox(height: 8),
+                    Divider(height: 1, color: palette.line),
+                    const SizedBox(height: 8),
+                  ],
+                  Row(
+                    children: [
+                      Container(
+                        width: 7,
+                        height: 7,
+                        decoration: BoxDecoration(
+                          color: items[i].color,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          items[i].label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 3),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 15),
+                    child: Text(
+                      items[i].value,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: palette.textSecondary,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
         ],
       ),
     );

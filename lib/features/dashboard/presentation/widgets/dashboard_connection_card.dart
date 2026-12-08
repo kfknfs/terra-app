@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/widgets/terra_skeleton.dart';
 import 'dashboard_card.dart';
 
 /// Ringkasan status sambungan saat node belum mengirim data.
@@ -21,6 +22,14 @@ class DashboardConnectionCard extends StatelessWidget {
             icon: Icons.wifi_rounded,
             title: 'Status Koneksi',
             color: palette.accent,
+          ),
+          const SizedBox(height: 10),
+          const Row(
+            children: [
+              Expanded(child: TerraSkeletonBox(height: 8, borderRadius: 999)),
+              SizedBox(width: 10),
+              TerraSkeletonBox(width: 64, height: 8, borderRadius: 999),
+            ],
           ),
           const SizedBox(height: 12),
           _ConnectionRow(
