@@ -14,6 +14,7 @@ import '../../dashboard/presentation/widgets/dashboard_header.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/providers/notification_providers.dart';
+import '../../notifications/providers/warning_sound_provider.dart';
 
 /// Halaman Tentang: identitas aplikasi, profil, pemilih tema, referensi,
 /// tim pengembang, dan tombol keluar.
@@ -48,6 +49,8 @@ class AboutScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             _AppearanceCard(themeMode: themeMode),
             const SizedBox(height: 12),
+            const _WarningSoundCard(),
+            const SizedBox(height: 12),
             if (monitorStatus.isSupported) ...[
               _BackgroundAlertCard(status: monitorStatus),
               const SizedBox(height: 12),
@@ -76,6 +79,7 @@ class AboutScreen extends ConsumerWidget {
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     try {
+      await ref.read(alarmSoundGatewayProvider).stop();
       await ref.read(backgroundMonitorGatewayProvider).stopMonitoring();
       await ref.read(authRepositoryProvider).signOut();
     } on Object catch (error) {
@@ -344,6 +348,99 @@ class _AppearanceCard extends ConsumerWidget {
           Text(
             'Pilihan tema disimpan di perangkat. "Sistem" mengikuti '
             'pengaturan ponsel.',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.45,
+              color: palette.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Kartu toggle "Suara Peringatan".
+///
+/// Catatan: toggle HANYA mematikan suara in-app (pemutar audio). Pop-up visual
+/// dan haptic tetap aktif. Suara notifikasi tray mengikuti channel/pengaturan
+/// sistem Android, bukan toggle ini.
+class _WarningSoundCard extends ConsumerWidget {
+  const _WarningSoundCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final enabled = ref.watch(warningSoundEnabledProvider);
+
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DashboardSectionHeader(
+            icon: Icons.volume_up_outlined,
+            title: 'Suara Peringatan',
+            color: palette.accent,
+          ),
+          const SizedBox(height: 13),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Bunyi alarm saat pop-up muncul',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        enabled
+                            ? 'WASPADA berbunyi sekali, BAHAYA berulang sampai '
+                                  'ditanggapi.'
+                            : 'Suara in-app mati. Pop-up dan getaran tetap '
+                                  'aktif.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Switch.adaptive(
+                  value: enabled,
+                  onChanged: (value) {
+                    unawaited(
+                      ref
+                          .read(warningSoundEnabledProvider.notifier)
+                          .setEnabled(value),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Pengaturan ini hanya mematikan suara di dalam aplikasi. Suara '
+            'notifikasi di bilah status Android mengikuti pengaturan '
+            'channel/sistem perangkat.',
             style: TextStyle(
               fontSize: 11,
               height: 1.45,

@@ -9,6 +9,7 @@ import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
 
@@ -124,6 +125,9 @@ void main() {
           authRepositoryProvider.overrideWithValue(authRepo),
           clockProvider.overrideWithValue(() => now),
           backgroundMonitorGatewayProvider.overrideWithValue(bgGateway),
+          alarmSoundGatewayProvider.overrideWithValue(
+            const NoopAlarmSoundGateway(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
