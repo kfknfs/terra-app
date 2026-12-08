@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
+import '../../ai_agent/presentation/ai_agent_screen.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
@@ -137,6 +138,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         children: [
           DashboardScreen(user: widget.user),
           HistoryScreen(user: widget.user),
+          AiAgentScreen(user: widget.user),
           AboutScreen(user: widget.user),
         ],
       ),

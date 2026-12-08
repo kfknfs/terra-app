@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../../core/theme/theme_mode_provider.dart';
 import '../../../core/utils/number_format.dart';
+import '../../ai_agent/providers/ai_agent_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../dashboard/presentation/dashboard_style.dart';
@@ -76,6 +77,7 @@ class AboutScreen extends ConsumerWidget {
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     try {
+      ref.read(aiAgentControllerProvider.notifier).clearConversation();
       await ref.read(backgroundMonitorGatewayProvider).stopMonitoring();
       await ref.read(authRepositoryProvider).signOut();
     } on Object catch (error) {

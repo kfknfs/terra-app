@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
 
-/// Navigasi bawah Dashboard, Riwayat, dan Tentang.
+/// Navigasi bawah Dashboard, Riwayat, Asisten, dan Tentang.
 class TerraBottomNavigationBar extends StatelessWidget {
   const TerraBottomNavigationBar({
     super.key,
@@ -16,6 +16,7 @@ class TerraBottomNavigationBar extends StatelessWidget {
   static const _items = [
     _NavItem(label: 'Dashboard', icon: Icons.grid_view_rounded),
     _NavItem(label: 'Riwayat', icon: Icons.schedule_rounded),
+    _NavItem(label: 'Asisten', icon: Icons.forum_outlined),
     _NavItem(label: 'Tentang', icon: Icons.info_outline_rounded),
   ];
 
@@ -32,7 +33,7 @@ class TerraBottomNavigationBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
           child: Row(
             children: [
               for (var i = 0; i < _items.length; i++)

@@ -10,6 +10,10 @@ import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_gateway.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_models.dart';
+import 'package:terra/features/ai_agent/presentation/ai_agent_screen.dart';
+import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/presentation/login_screen.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
@@ -249,6 +253,8 @@ Widget _shellPreviewApp({
   StatusAlertNotification? notificationOverlay,
   StatusAlertNotification? popupAlarmOverlay,
   BackgroundMonitorGateway? backgroundMonitorGateway,
+  TerraAiGateway? aiGateway,
+  AiAgentState? aiInitialState,
 }) {
   return ProviderScope(
     overrides: [
@@ -263,6 +269,11 @@ Widget _shellPreviewApp({
       if (backgroundMonitorGateway != null)
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,
+        ),
+      if (aiGateway != null) terraAiGatewayProvider.overrideWithValue(aiGateway),
+      if (aiInitialState != null)
+        aiAgentControllerProvider.overrideWith(
+          () => _PreviewAiAgentController(aiInitialState),
         ),
     ],
     child: MaterialApp(
@@ -810,7 +821,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -837,7 +848,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -878,7 +889,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -904,6 +915,50 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_light.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_light.png'),
     );
   });
 
@@ -1189,4 +1244,38 @@ void main() {
       ),
     );
   });
+}
+
+class _PreviewAiAgentController extends AiAgentController {
+  _PreviewAiAgentController(this._preset);
+
+  final AiAgentState _preset;
+
+  @override
+  AiAgentState build() => _preset;
+}
+
+AiAgentState _previewAiState() {
+  return AiAgentState(
+    messages: [
+      AiChatMessage(
+        id: 'u1',
+        role: AiMessageRole.user,
+        text: 'Analisis kondisi lereng saat ini dan langkah mitigasi sekarang',
+        timestamp: _previewNow.subtract(const Duration(minutes: 1)),
+        usedLiveContext: true,
+      ),
+      AiChatMessage(
+        id: 'a1',
+        role: AiMessageRole.assistant,
+        text:
+            'Status resmi Node-01 adalah WASPADA (kemiringan 21,7°, lembap 62,5%). '
+            'Pantau retakan tanah, siapkan tas siaga, dan bersiap evakuasi bila '
+            'status naik ke BAHAYA.',
+        timestamp: _previewNow,
+        source: AiReplySource.gemini,
+        usedLiveContext: true,
+      ),
+    ],
+  );
 }
