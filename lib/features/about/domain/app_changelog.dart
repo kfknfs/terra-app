@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.1.1';
-  static const int buildNumber = 3;
+  static const String versionName = '1.2.0';
+  static const int buildNumber = 4;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,19 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.2.0',
+    buildNumber: 4,
+    dateLabel: '9 Des 2026',
+    title: 'Rilis AOT Ringan, Branded Splash, Ekspor CSV & Kalibrasi ML',
+    changes: [
+      'Startup non-blocking paralel + build release AOT R8 agar jauh lebih ringan dibuka.',
+      'Animated Branded Splash screen TERRA (1,8 dtk) selaras dengan Android 12+ splash.',
+      'Lazy-mount tab di MainShell agar Dashboard langsung aktif tanpa beban tab lain.',
+      'Ekspor laporan riwayat ke CSV (FileProvider share sheet & papan klip).',
+      'Skeleton shimmer pemuatan Riwayat/koneksi serta kartu Ambang Kalibrasi ML ESP32.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.1.1',
     buildNumber: 3,

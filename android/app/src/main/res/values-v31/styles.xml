@@ -3,8 +3,10 @@
     <style name="LaunchTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@drawable/launch_background</item>
         <item name="android:windowSplashScreenBackground">@color/terra_splash_light</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/terra_splash_mark</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/terra_splash_mark_v31</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@color/terra_splash_light</item>
+        <item name="android:statusBarColor">@color/terra_splash_light</item>
+        <item name="android:navigationBarColor">@color/terra_splash_light</item>
     </style>
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@color/terra_splash_light</item>

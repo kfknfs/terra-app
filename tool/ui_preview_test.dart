@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/bootstrap/terra_splash_gate.dart';
 import 'package:terra/core/config/threshold_config.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/terra_palette.dart';
@@ -1347,6 +1348,50 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/modal_updater_light.png'),
+    );
+  });
+
+  testWidgets('render preview Splash Screen TERRA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark,
+        home: const TerraSplashScreen(
+          statusMessage: 'Menyinkronkan sensor lereng...',
+          animate: false,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/splash_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Splash Screen TERRA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        home: const TerraSplashScreen(
+          statusMessage: 'Menyinkronkan sensor lereng...',
+          animate: false,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/splash_light.png'),
     );
   });
 }

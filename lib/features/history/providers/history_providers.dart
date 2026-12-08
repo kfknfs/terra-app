@@ -4,6 +4,7 @@ import '../../../core/config/app_config.dart';
 import '../../dashboard/domain/mock_scenario.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../data/firebase_history_repository.dart';
+import '../data/history_export_gateway.dart';
 import '../data/mock_history_repository.dart';
 import '../domain/history_entry.dart';
 import '../domain/history_filter.dart';
@@ -54,3 +55,8 @@ class HistoryFilterController extends Notifier<HistoryFilter> {
     }
   }
 }
+
+/// Gateway ekspor laporan CSV dari tab Riwayat.
+final historyExportGatewayProvider = Provider<HistoryExportGateway>(
+  (ref) => AndroidHistoryExportGateway(),
+);

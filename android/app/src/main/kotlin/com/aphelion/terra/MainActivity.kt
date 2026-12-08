@@ -1,6 +1,7 @@
 package com.aphelion.terra
 
 import android.app.NotificationManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -119,6 +120,19 @@ class MainActivity : FlutterActivity() {
                     val path = call.argument<String>("filePath")
                     val expectedSha = call.argument<String>("expectedSha256")
                     installApkSafely(path, expectedSha, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        val shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_SHARE_CHANNEL_NAME)
+        shareChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareCsvFile" -> {
+                    val fileName = call.argument<String>("fileName")
+                    val content = call.argument<String>("content")
+                    val subject = call.argument<String>("subject")
+                    shareCsvFileSafely(fileName, content, subject, result)
                 }
                 else -> result.notImplemented()
             }
@@ -315,11 +329,11 @@ class MainActivity : FlutterActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
             mapOf(
-                "versionName" to (info.versionName ?: "1.1.1"),
+                "versionName" to (info.versionName ?: "1.2.0"),
                 "buildNumber" to PackageInfoCompat.getLongVersionCode(info).toInt(),
             )
         }.getOrElse {
-            mapOf("versionName" to "1.1.1", "buildNumber" to 3)
+            mapOf("versionName" to "1.2.0", "buildNumber" to 4)
         }
     }
 
@@ -396,6 +410,68 @@ class MainActivity : FlutterActivity() {
         }
     }
 
+    private fun shareCsvFileSafely(
+        rawFileName: String?,
+        content: String?,
+        subject: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (content.isNullOrEmpty()) {
+            result.error("EMPTY_CSV", "Isi laporan CSV kosong.", null)
+            return
+        }
+
+        val baseName = File(rawFileName ?: "terra_riwayat.csv")
+            .name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+        val safeName = when {
+            baseName.isEmpty() -> "terra_riwayat.csv"
+            baseName.endsWith(".csv", ignoreCase = true) -> baseName
+            else -> "$baseName.csv"
+        }
+
+        val exportsDir = File(cacheDir, "exports").apply { mkdirs() }.canonicalFile
+        val outFile = File(exportsDir, safeName).canonicalFile
+        if (!outFile.path.startsWith(exportsDir.path + File.separator)) {
+            result.error("UNSAFE_PATH", "Nama berkas ekspor tidak valid.", null)
+            return
+        }
+
+        runCatching {
+            outFile.writeText(content, Charsets.UTF_8)
+        }.onFailure {
+            result.error("WRITE_FAILED", "Gagal menyiapkan berkas CSV.", null)
+            return
+        }
+
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+        }.getOrNull()
+        if (uri == null) {
+            result.error("PROVIDER_ERROR", "Gagal membuat URI berkas CSV.", null)
+            return
+        }
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!subject.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+            }
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Bagikan Laporan CSV TERRA").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(chooser)) {
+            result.success(true)
+        } else {
+            result.error("SHARE_UNAVAILABLE", "Tidak ada aplikasi penerima ekspor CSV.", null)
+        }
+    }
+
     private fun sha256Hex(file: File): String {
         val digest = MessageDigest.getInstance("SHA-256")
         file.inputStream().use { input ->
@@ -412,5 +488,6 @@ class MainActivity : FlutterActivity() {
     companion object {
         private const val CHANNEL_NAME = "com.aphelion.terra/background_monitor"
         private const val UPDATER_CHANNEL_NAME = "com.aphelion.terra/app_updater"
+        private const val FILE_SHARE_CHANNEL_NAME = "com.aphelion.terra/file_share"
     }
 }

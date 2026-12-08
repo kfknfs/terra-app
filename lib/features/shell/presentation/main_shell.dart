@@ -36,6 +36,7 @@ class MainShell extends ConsumerStatefulWidget {
 
 class _MainShellState extends ConsumerState<MainShell> {
   int _index = 0;
+  final Set<int> _visitedTabs = <int>{0};
   bool _alarmDialogOpen = false;
   bool _updateDialogOpen = false;
   RawDialogRoute<void>? _alarmRoute;
@@ -99,7 +100,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       return;
     }
     final status = ref.read(backgroundMonitorStatusProvider);
-    if (status.isSupported && status.monitorEnabled) {
+    if (status.isSupported && status.monitorEnabled && !status.isRunning) {
       await bgGateway.startMonitoring();
       if (mounted) {
         await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
@@ -120,7 +121,10 @@ class _MainShellState extends ConsumerState<MainShell> {
 
   void _selectTab(int index) {
     if (mounted && index != _index) {
-      setState(() => _index = index);
+      setState(() {
+        _index = index;
+        _visitedTabs.add(index);
+      });
     }
   }
 
@@ -195,15 +199,21 @@ class _MainShellState extends ConsumerState<MainShell> {
                 user: widget.user,
                 onOpenAbout: () => _selectTab(3),
               ),
-              HistoryScreen(
-                user: widget.user,
-                onOpenAbout: () => _selectTab(3),
-              ),
-              AiAgentScreen(
-                user: widget.user,
-                onOpenAbout: () => _selectTab(3),
-              ),
-              AboutScreen(user: widget.user),
+              _visitedTabs.contains(1)
+                  ? HistoryScreen(
+                      user: widget.user,
+                      onOpenAbout: () => _selectTab(3),
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(2)
+                  ? AiAgentScreen(
+                      user: widget.user,
+                      onOpenAbout: () => _selectTab(3),
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(3)
+                  ? AboutScreen(user: widget.user)
+                  : const SizedBox.shrink(),
             ],
           ),
           bottomNavigationBar: TerraBottomNavigationBar(

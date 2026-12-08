@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/features/about/domain/app_changelog.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
@@ -208,7 +209,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
 
-    expect(find.text('v1.1.1'), findsAtLeastNWidgets(1));
+    expect(find.text(AppVersionMeta.displayVersion), findsAtLeastNWidgets(1));
 
     await tester.scrollUntilVisible(find.text('Periksa Pembaruan'), 300);
     await tester.ensureVisible(find.text('Periksa Pembaruan'));
@@ -225,6 +226,12 @@ void main() {
     await tester.tap(find.text('Lihat riwayat rilis sebelumnya'));
     await tester.pump();
     expect(find.text('v1.0.0'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('Ambang Kalibrasi ML ESP32'),
+      300,
+    );
+    expect(find.text('Ambang Kalibrasi ML ESP32'), findsOneWidget);
 
     await tester.scrollUntilVisible(find.text('Tim Pengembang · IK-2B'), 300);
     expect(find.text('Tim Pengembang · IK-2B'), findsOneWidget);
