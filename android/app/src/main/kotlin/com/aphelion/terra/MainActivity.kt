@@ -33,6 +33,9 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         TerraMonitorService.isAppForeground = true
+        // Aplikasi kini di depan: pop-up in-app mengambil alih, jadi notifikasi
+        // tray WASPADA/BAHAYA (termasuk BAHAYA ongoing) dibatalkan.
+        TerraMonitorService.cancelStatusAlerts(this)
     }
 
     override fun onPause() {
@@ -73,6 +76,10 @@ class MainActivity : FlutterActivity() {
                     val payload = pendingEmergencyAlarm
                     pendingEmergencyAlarm = null
                     result.success(payload)
+                }
+
+                "repostCurrentAlert" -> {
+                    result.success(TerraMonitorService.repostCurrentAlert(this))
                 }
 
                 "clearLockScreenFlags" -> {

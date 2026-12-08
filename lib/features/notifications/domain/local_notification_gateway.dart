@@ -6,6 +6,18 @@ abstract interface class LocalNotificationGateway {
   Future<void> initialize();
   Future<bool?> requestPermission();
   Future<void> showStatusAlert(StatusAlertNotification alert);
+
+  /// Membatalkan notifikasi tray WASPADA dan BAHAYA yang masih tampil.
+  ///
+  /// Dipakai saat pop-up in-app mengambil alih (supaya tidak ada dua sumber
+  /// suara) dan saat pengguna menanggapi atau status kembali AMAN.
+  Future<void> cancelStatusAlerts();
+
+  /// Menandai apakah pop-up peringatan in-app sedang tampil.
+  ///
+  /// Implementasi Android memakai flag ini (bersama status lifecycle) untuk
+  /// menahan notifikasi tray selama pop-up terlihat, agar suara tidak ganda.
+  void setInAppAlarmVisible(bool visible);
 }
 
 /// Implementasi tanpa aksi untuk unit/widget test atau lingkungan non-Android.
@@ -23,4 +35,10 @@ class NoopLocalNotificationGateway implements LocalNotificationGateway {
 
   @override
   Future<void> showStatusAlert(StatusAlertNotification alert) async {}
+
+  @override
+  Future<void> cancelStatusAlerts() async {}
+
+  @override
+  void setInAppAlarmVisible(bool visible) {}
 }

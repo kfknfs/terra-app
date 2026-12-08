@@ -128,6 +128,18 @@ class AndroidBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
+  Future<void> repostCurrentAlert() async {
+    if (!_isAndroid) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<bool>('repostCurrentAlert');
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal memposting ulang alarm latar: $error');
+    }
+  }
+
+  @override
   Future<void> clearLockScreenFlags() async {
     if (!_isAndroid) {
       return;

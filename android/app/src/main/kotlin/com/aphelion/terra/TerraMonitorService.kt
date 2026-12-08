@@ -12,7 +12,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.IBinder
@@ -30,6 +30,7 @@ import com.google.firebase.database.DatabaseError
 import com.google.firebase.database.DatabaseReference
 import com.google.firebase.database.FirebaseDatabase
 import com.google.firebase.database.ValueEventListener
+import org.json.JSONObject
 import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
@@ -265,26 +266,15 @@ class TerraMonitorService : Service() {
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (status == "AMAN") {
+            prefs.edit().remove(KEY_LAST_ALERT_PAYLOAD).apply()
             manager?.cancel(WASPADA_NOTIF_ID)
             manager?.cancel(BAHAYA_NOTIF_ID)
             return
         }
 
-        // Saat aplikasi berada di depan (foreground), MainShell & StatusAlertCoordinator Flutter yang menangani pop-up dan notif.
-        if (isAppForeground) {
-            return
-        }
-
-        if (previousStatus == status) {
-            return
-        }
-
-        // Pada pemantauan awal setelah reboot/start, hanya BAHAYA yang langsung membangunkan alarm aktif.
-        if (previousStatus == null && status != "BAHAYA") {
-            return
-        }
-
-        triggerBackgroundAlert(
+        // Simpan snapshot terbaru agar layanan bisa memposting ulang peringatan
+        // saat aplikasi masuk ke latar tanpa menunggu transisi status baru.
+        val payloadBundle = buildAlarmBundle(
             status = status,
             previousStatus = previousStatus,
             tiltLabel = tiltLabel,
@@ -304,9 +294,34 @@ class TerraMonitorService : Service() {
             timestampMs = timestampMs,
             triggeredAtMs = serverNowMs,
         )
+        prefs.edit()
+            .putString(KEY_LAST_ALERT_PAYLOAD, bundleToJson(payloadBundle))
+            .apply()
+
+        // Saat aplikasi berada di depan (foreground), MainShell & StatusAlertCoordinator Flutter yang menangani pop-up dan notif.
+        if (isAppForeground) {
+            return
+        }
+
+        if (previousStatus == status) {
+            return
+        }
+
+        // Pada pemantauan awal setelah reboot/start, hanya BAHAYA yang langsung membangunkan alarm aktif.
+        if (previousStatus == null && status != "BAHAYA") {
+            return
+        }
+
+        postStatusAlert(
+            context = this,
+            status = status,
+            previousStatus = previousStatus,
+            payloadBundle = payloadBundle,
+            launchUi = true,
+        )
     }
 
-    private fun triggerBackgroundAlert(
+    private fun buildAlarmBundle(
         status: String,
         previousStatus: String?,
         tiltLabel: String,
@@ -325,14 +340,12 @@ class TerraMonitorService : Service() {
         buzzerActive: Int?,
         timestampMs: Long,
         triggeredAtMs: Long,
-    ) {
-        val isDanger = status == "BAHAYA"
-        val notifId = if (isDanger) BAHAYA_NOTIF_ID else WASPADA_NOTIF_ID
-        val supersededId = if (isDanger) WASPADA_NOTIF_ID else BAHAYA_NOTIF_ID
-
-        val payloadBundle = Bundle().apply {
+    ): Bundle {
+        return Bundle().apply {
             putString("status", status)
             if (previousStatus != null) putString("previous_status", previousStatus)
+            putString("tilt_label", tiltLabel)
+            putString("moist_label", moistLabel)
             if (roll != null) putDouble("roll", roll)
             if (pitch != null) putDouble("pitch", pitch)
             if (tilt3d != null) putDouble("tilt_3d", tilt3d)
@@ -347,115 +360,6 @@ class TerraMonitorService : Service() {
             if (buzzerActive != null) putInt("buzzer_active", buzzerActive)
             putLong("timestamp", timestampMs)
             putLong("triggered_at_ms", triggeredAtMs)
-        }
-
-        val alarmIntent = Intent(this, MainActivity::class.java).apply {
-            action = ACTION_EMERGENCY_ALARM
-            addFlags(
-                Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
-            )
-            putExtra(EXTRA_EMERGENCY_ALARM, true)
-            putExtra(EXTRA_ALARM_BUNDLE, payloadBundle)
-        }
-
-        val contentPendingIntent = PendingIntent.getActivity(
-            this,
-            notifId,
-            alarmIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            this,
-            notifId + 50,
-            alarmIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val prefix = if (previousStatus != null) {
-            "Node-01 berubah dari $previousStatus ke $status"
-        } else {
-            "Node-01 dalam kondisi $status"
-        }
-        val guidance = if (isDanger) {
-            "Segera jauhi area lereng!"
-        } else {
-            "Pantau lereng dan siap evakuasi."
-        }
-        val body = "$prefix (kemiringan $tiltLabel, kelembapan $moistLabel). $guidance"
-        val title = "TERRA · Status $status"
-
-        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        manager?.cancel(supersededId)
-
-        val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-            ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ALARM_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle(title)
-            .setContentText(body)
-            .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setCategory(
-                if (isDanger) NotificationCompat.CATEGORY_ALARM else NotificationCompat.CATEGORY_STATUS,
-            )
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setColor(if (isDanger) Color.parseColor("#E11D48") else Color.parseColor("#D97706"))
-            .setAutoCancel(true)
-            .setContentIntent(contentPendingIntent)
-            .setVibrate(
-                if (isDanger) longArrayOf(0L, 400L, 160L, 400L, 160L, 500L)
-                else longArrayOf(0L, 220L, 140L, 220L),
-            )
-            .setSound(alarmUri)
-
-        if (isDanger) {
-            builder.setFullScreenIntent(fullScreenPendingIntent, true)
-            builder.addAction(0, "Buka Peringatan", contentPendingIntent)
-        }
-
-        manager?.notify(notifId, builder.build())
-
-        if (isDanger) {
-            acquireBriefWakeLock()
-            val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
-            val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
-            val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-            val screenInteractive = powerManager?.isInteractive ?: true
-            val isLocked = keyguardManager?.isKeyguardLocked ?: false
-
-            // Jika punya izin overlay atau layar terkunci/mati, langsung buka dialog pop-up BAHAYA ke layar.
-            if (canOverlay || !screenInteractive || isLocked) {
-                runCatching {
-                    startActivity(alarmIntent)
-                }.onFailure { err ->
-                    Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}")
-                }
-            }
-        }
-    }
-
-    private fun acquireBriefWakeLock() {
-        val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
-        runCatching {
-            val cpuLock = powerManager.newWakeLock(
-                PowerManager.PARTIAL_WAKE_LOCK,
-                "terra:EmergencyCpuWakeLock",
-            )
-            cpuLock.acquire(3000L)
-        }
-        if (!powerManager.isInteractive) {
-            runCatching {
-                @Suppress("DEPRECATION")
-                val screenLock = powerManager.newWakeLock(
-                    PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
-                    "terra:EmergencyScreenWakeLock",
-                )
-                screenLock.acquire(3000L)
-            }
         }
     }
 
@@ -504,9 +408,13 @@ class TerraMonitorService : Service() {
         const val PREFS_NAME = "terra_monitor_prefs"
         const val KEY_MONITOR_ENABLED = "monitor_enabled"
         const val KEY_LAST_LIVE_STATUS = "last_live_status"
+        const val KEY_LAST_ALERT_PAYLOAD = "last_alert_payload"
 
         const val CHANNEL_MONITOR_ID = "terra_monitor_service_v1"
-        const val CHANNEL_ALARM_ID = "terra_emergency_alarm_v2"
+        const val CHANNEL_WASPADA_ID = "terra_alert_waspada_v2"
+        const val CHANNEL_BAHAYA_ID = "terra_alert_bahaya_v2"
+        private const val LEGACY_CHANNEL_ALARM_ID = "terra_emergency_alarm_v2"
+        private const val LEGACY_CHANNEL_STATUS_ID = "terra_status_alerts"
 
         const val ONGOING_NOTIF_ID = 9001
         const val WASPADA_NOTIF_ID = 1001
@@ -517,6 +425,30 @@ class TerraMonitorService : Service() {
         const val ACTION_EMERGENCY_ALARM = "com.aphelion.terra.ACTION_EMERGENCY_ALARM"
         const val EXTRA_EMERGENCY_ALARM = "terra_emergency_alarm"
         const val EXTRA_ALARM_BUNDLE = "terra_alarm_bundle"
+
+        private val ALERT_STRING_KEYS = arrayOf(
+            "status",
+            "previous_status",
+            "soil_zone",
+            "tilt_label",
+            "moist_label",
+        )
+        private val ALERT_DOUBLE_KEYS = arrayOf(
+            "roll",
+            "pitch",
+            "tilt_3d",
+            "tilt_med_2s",
+            "moisture",
+            "vibration_delta",
+        )
+        private val ALERT_INT_KEYS = arrayOf(
+            "soil_raw_adc",
+            "led_blue",
+            "led_yellow",
+            "led_red",
+            "buzzer_active",
+        )
+        private val ALERT_LONG_KEYS = arrayOf("timestamp", "triggered_at_ms")
 
         @Volatile
         var isRunning: Boolean = false
@@ -556,6 +488,7 @@ class TerraMonitorService : Service() {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .remove(KEY_LAST_LIVE_STATUS)
+                .remove(KEY_LAST_ALERT_PAYLOAD)
                 .apply()
         }
 
@@ -564,6 +497,241 @@ class TerraMonitorService : Service() {
                 clearLastStatus(context)
             }
             context.stopService(Intent(context, TerraMonitorService::class.java))
+        }
+
+        /** Membatalkan notifikasi tray WASPADA/BAHAYA yang masih tampil. */
+        fun cancelStatusAlerts(context: Context) {
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                    ?: return
+            manager.cancel(WASPADA_NOTIF_ID)
+            manager.cancel(BAHAYA_NOTIF_ID)
+        }
+
+        /**
+         * Memposting ulang notifikasi untuk status WASPADA/BAHAYA terakhir yang
+         * tersimpan, tanpa memerlukan transisi status baru.
+         *
+         * Dipakai saat aplikasi masuk ke latar dengan pop-up yang belum
+         * ditanggapi. Tidak memaksa membuka UI agar aplikasi tetap di latar.
+         */
+        fun repostCurrentAlert(context: Context): Boolean {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val status = prefs.getString(KEY_LAST_LIVE_STATUS, null) ?: return false
+            if (status != "WASPADA" && status != "BAHAYA") {
+                return false
+            }
+            val payloadBundle =
+                jsonToBundle(prefs.getString(KEY_LAST_ALERT_PAYLOAD, null)) ?: return false
+            postStatusAlert(
+                context = context,
+                status = status,
+                previousStatus = payloadBundle.getString("previous_status"),
+                payloadBundle = payloadBundle,
+                launchUi = false,
+            )
+            return true
+        }
+
+        private fun postStatusAlert(
+            context: Context,
+            status: String,
+            previousStatus: String?,
+            payloadBundle: Bundle,
+            launchUi: Boolean,
+        ) {
+            val isDanger = status == "BAHAYA"
+            val notifId = if (isDanger) BAHAYA_NOTIF_ID else WASPADA_NOTIF_ID
+            val supersededId = if (isDanger) WASPADA_NOTIF_ID else BAHAYA_NOTIF_ID
+            val channelId = if (isDanger) CHANNEL_BAHAYA_ID else CHANNEL_WASPADA_ID
+
+            val alarmIntent = Intent(context, MainActivity::class.java).apply {
+                action = ACTION_EMERGENCY_ALARM
+                addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
+                )
+                putExtra(EXTRA_EMERGENCY_ALARM, true)
+                putExtra(EXTRA_ALARM_BUNDLE, payloadBundle)
+            }
+
+            val contentPendingIntent = PendingIntent.getActivity(
+                context,
+                notifId,
+                alarmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val fullScreenPendingIntent = PendingIntent.getActivity(
+                context,
+                notifId + 50,
+                alarmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
+            val moistLabel = payloadBundle.getString("moist_label") ?: "-"
+            val prefix = if (previousStatus != null) {
+                "Node-01 berubah dari $previousStatus ke $status"
+            } else {
+                "Node-01 dalam kondisi $status"
+            }
+            val guidance = if (isDanger) {
+                "Segera jauhi area lereng!"
+            } else {
+                "Pantau lereng dan siap evakuasi."
+            }
+            val body = "$prefix (kemiringan $tiltLabel, kelembapan $moistLabel). $guidance"
+            val title = "TERRA · Status $status"
+
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(supersededId)
+
+            // Suara mentah per status. Pada Android O+ suara diambil dari channel;
+            // setSound tetap dipasang untuk perangkat Android 7 ke bawah.
+            val soundUri = Uri.parse(
+                "android.resource://${context.packageName}/" +
+                    if (isDanger) R.raw.alert_bahaya else R.raw.alert_waspada,
+            )
+
+            val builder = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(
+                    if (isDanger) {
+                        NotificationCompat.CATEGORY_ALARM
+                    } else {
+                        NotificationCompat.CATEGORY_STATUS
+                    },
+                )
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setColor(
+                    if (isDanger) Color.parseColor("#E11D48") else Color.parseColor("#D97706"),
+                )
+                .setAutoCancel(!isDanger)
+                .setOngoing(isDanger)
+                .setOnlyAlertOnce(false)
+                .setContentIntent(contentPendingIntent)
+                .setVibrate(
+                    if (isDanger) longArrayOf(0L, 400L, 160L, 400L, 160L, 500L)
+                    else longArrayOf(0L, 220L, 140L, 220L),
+                )
+                .setSound(soundUri)
+
+            if (isDanger) {
+                builder.setFullScreenIntent(fullScreenPendingIntent, true)
+                builder.addAction(0, "Buka Peringatan", contentPendingIntent)
+            }
+
+            val notification = builder.build()
+            if (isDanger) {
+                // BAHAYA: ulangi bunyi selama notifikasi ongoing masih aktif.
+                notification.flags = notification.flags or Notification.FLAG_INSISTENT
+            }
+            manager?.notify(notifId, notification)
+
+            if (isDanger && launchUi) {
+                acquireBriefWakeLock(context)
+                val canOverlay =
+                    Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                        Settings.canDrawOverlays(context)
+                val powerManager =
+                    context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                val keyguardManager =
+                    context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+                val screenInteractive = powerManager?.isInteractive ?: true
+                val isLocked = keyguardManager?.isKeyguardLocked ?: false
+
+                // Jika punya izin overlay atau layar terkunci/mati, langsung buka dialog pop-up BAHAYA ke layar.
+                if (canOverlay || !screenInteractive || isLocked) {
+                    runCatching {
+                        context.startActivity(alarmIntent)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}")
+                    }
+                }
+            }
+        }
+
+        private fun acquireBriefWakeLock(context: Context) {
+            val powerManager =
+                context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+            runCatching {
+                val cpuLock = powerManager.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK,
+                    "terra:EmergencyCpuWakeLock",
+                )
+                cpuLock.acquire(3000L)
+            }
+            if (!powerManager.isInteractive) {
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    val screenLock = powerManager.newWakeLock(
+                        PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                        "terra:EmergencyScreenWakeLock",
+                    )
+                    screenLock.acquire(3000L)
+                }
+            }
+        }
+
+        private fun bundleToJson(bundle: Bundle): String {
+            val json = JSONObject()
+            for (key in ALERT_STRING_KEYS) {
+                if (bundle.containsKey(key)) {
+                    json.put(key, bundle.getString(key))
+                }
+            }
+            for (key in ALERT_DOUBLE_KEYS) {
+                if (bundle.containsKey(key)) {
+                    json.put(key, bundle.getDouble(key))
+                }
+            }
+            for (key in ALERT_INT_KEYS) {
+                if (bundle.containsKey(key)) {
+                    json.put(key, bundle.getInt(key))
+                }
+            }
+            for (key in ALERT_LONG_KEYS) {
+                if (bundle.containsKey(key)) {
+                    json.put(key, bundle.getLong(key))
+                }
+            }
+            return json.toString()
+        }
+
+        private fun jsonToBundle(raw: String?): Bundle? {
+            if (raw.isNullOrBlank()) {
+                return null
+            }
+            val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+            val bundle = Bundle()
+            for (key in ALERT_STRING_KEYS) {
+                if (json.has(key) && !json.isNull(key)) {
+                    bundle.putString(key, json.optString(key))
+                }
+            }
+            for (key in ALERT_DOUBLE_KEYS) {
+                if (json.has(key)) {
+                    bundle.putDouble(key, json.optDouble(key))
+                }
+            }
+            for (key in ALERT_INT_KEYS) {
+                if (json.has(key)) {
+                    bundle.putInt(key, json.optInt(key))
+                }
+            }
+            for (key in ALERT_LONG_KEYS) {
+                if (json.has(key)) {
+                    bundle.putLong(key, json.optLong(key))
+                }
+            }
+            return bundle
         }
 
         fun ensureFirebaseApp(context: Context): FirebaseApp? {
@@ -595,30 +763,60 @@ class TerraMonitorService : Service() {
                 manager.createNotificationChannel(monitorChannel)
             }
 
-            if (manager.getNotificationChannel(CHANNEL_ALARM_ID) == null) {
-                val alarmUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                    ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-                val audioAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ALARM)
+            val waspadaSoundUri = Uri.parse(
+                "android.resource://${context.packageName}/${R.raw.alert_waspada}",
+            )
+            if (manager.getNotificationChannel(CHANNEL_WASPADA_ID) == null) {
+                val waspadaAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
-                val alarmChannel = NotificationChannel(
-                    CHANNEL_ALARM_ID,
-                    "Alarm Darurat Longsor TERRA",
+                val waspadaChannel = NotificationChannel(
+                    CHANNEL_WASPADA_ID,
+                    "Peringatan WASPADA TERRA",
                     NotificationManager.IMPORTANCE_HIGH,
                 ).apply {
                     description =
-                        "Notifikasi prioritas maksimal dan layar penuh saat status lereng menjadi WASPADA atau BAHAYA."
+                        "Bunyi peringatan sekali saat status lereng menjadi WASPADA."
+                    lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                    enableLights(true)
+                    lightColor = Color.parseColor("#D97706")
+                    enableVibration(true)
+                    vibrationPattern = longArrayOf(0L, 220L, 140L, 220L)
+                    setSound(waspadaSoundUri, waspadaAttributes)
+                }
+                manager.createNotificationChannel(waspadaChannel)
+            }
+
+            val bahayaSoundUri = Uri.parse(
+                "android.resource://${context.packageName}/${R.raw.alert_bahaya}",
+            )
+            if (manager.getNotificationChannel(CHANNEL_BAHAYA_ID) == null) {
+                val bahayaAttributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ALARM)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+                val bahayaChannel = NotificationChannel(
+                    CHANNEL_BAHAYA_ID,
+                    "Alarm BAHAYA TERRA",
+                    NotificationManager.IMPORTANCE_HIGH,
+                ).apply {
+                    description =
+                        "Alarm prioritas tinggi dan berulang saat status lereng menjadi BAHAYA."
                     lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                     enableLights(true)
                     lightColor = Color.parseColor("#E11D48")
                     enableVibration(true)
                     vibrationPattern = longArrayOf(0L, 400L, 160L, 400L, 160L, 500L)
-                    setSound(alarmUri, audioAttributes)
+                    setSound(bahayaSoundUri, bahayaAttributes)
                     setBypassDnd(true)
                 }
-                manager.createNotificationChannel(alarmChannel)
+                manager.createNotificationChannel(bahayaChannel)
             }
+
+            // Hapus channel versi lama agar pengaturan suara lama tidak tersisa.
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ALARM_ID) }
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_STATUS_ID) }
         }
     }
 }

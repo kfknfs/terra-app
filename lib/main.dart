@@ -60,16 +60,7 @@ Future<void> main() async {
   final BackgroundMonitorGateway backgroundMonitorGateway = AppConfig.useMock
       ? const NoopBackgroundMonitorGateway()
       : AndroidBackgroundMonitorGateway();
-  final notificationGateway = FlutterLocalNotificationGateway(
-    shouldSuppressDisplay: () {
-      if (AppConfig.useMock ||
-          !backgroundMonitorGateway.isMonitoringActiveSync) {
-        return false;
-      }
-      final lifecycle = WidgetsBinding.instance.lifecycleState;
-      return lifecycle != null && lifecycle != AppLifecycleState.resumed;
-    },
-  );
+  final notificationGateway = FlutterLocalNotificationGateway();
   await notificationGateway.initialize();
 
   runApp(

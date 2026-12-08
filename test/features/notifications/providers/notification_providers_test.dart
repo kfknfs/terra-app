@@ -36,10 +36,22 @@ class FakeLocalNotificationGateway implements LocalNotificationGateway {
 
   int initializeCount = 0;
   int requestPermissionCount = 0;
+  int cancelStatusAlertsCount = 0;
+  bool inAppAlarmVisible = false;
   final List<StatusAlertNotification> alerts = [];
 
   @override
   Stream<String?> get onNotificationTap => _tapController.stream;
+
+  @override
+  void setInAppAlarmVisible(bool visible) {
+    inAppAlarmVisible = visible;
+  }
+
+  @override
+  Future<void> cancelStatusAlerts() async {
+    cancelStatusAlertsCount++;
+  }
 
   void emitTap(String? payload) {
     if (!_tapController.isClosed) {
@@ -100,6 +112,7 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   int startCount = 0;
   int stopCount = 0;
   int clearLockScreenFlagsCount = 0;
+  int repostCurrentAlertCount = 0;
   late BackgroundMonitorStatus _currentStatus = initialStatus;
 
   @override
@@ -147,6 +160,11 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
     }
     _pendingConsumed = true;
     return pendingEmergencyAlarm;
+  }
+
+  @override
+  Future<void> repostCurrentAlert() async {
+    repostCurrentAlertCount++;
   }
 
   @override

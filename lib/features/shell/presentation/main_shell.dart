@@ -12,6 +12,7 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../history/presentation/history_screen.dart';
 import '../../notifications/domain/alarm_sound_gateway.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
+import '../../notifications/domain/local_notification_gateway.dart';
 import '../../notifications/domain/status_alert_tracker.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
@@ -40,24 +41,37 @@ class _MainShellState extends ConsumerState<MainShell>
   StreamSubscription<String?>? _notifTapSub;
   StreamSubscription<Map<String, Object?>>? _nativeAlarmSub;
   late final AlarmSoundGateway _soundGateway;
+  late final LocalNotificationGateway _notificationGateway;
 
   /// Status terakhir yang suaranya sudah diputar. Mencegah refresh telemetri
   /// pada status yang sama memicu ulang atau menumpuk suara.
   TerraStatus? _lastSoundStatus;
 
+  /// Apakah aplikasi sedang di depan. Dipakai agar suara in-app hanya diputar
+  /// saat foreground; saat latar, notifikasi layanan yang mengambil alih.
+  bool _appResumed = true;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _appResumed =
+        lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _soundGateway = ref.read(alarmSoundGatewayProvider);
-    _notifTapSub = ref
-        .read(localNotificationGatewayProvider)
-        .onNotificationTap
-        .listen((_) {
-          if (mounted && _index != 0) {
-            setState(() => _index = 0);
-          }
-        });
+    _notificationGateway = ref.read(localNotificationGatewayProvider);
+    _notifTapSub = _notificationGateway.onNotificationTap.listen((_) {
+      if (mounted && _index != 0) {
+        setState(() => _index = 0);
+      }
+      final alert = ref.read(activeAlarmAlertProvider);
+      if (alert != null) {
+        unawaited(_cancelStatusAlerts());
+        if (!_alarmDialogOpen) {
+          _scheduleOpenAlarmDialog();
+        }
+      }
+    });
 
     final bgGateway = ref.read(backgroundMonitorGatewayProvider);
     _nativeAlarmSub = bgGateway.onEmergencyAlarm.listen(_handleNativeAlarm);
@@ -70,7 +84,9 @@ class _MainShellState extends ConsumerState<MainShell>
       final pending = ref.read(activeAlarmAlertProvider);
       if (pending != null && !_alarmDialogOpen) {
         unawaited(_triggerHapticSafely(pending.currentStatus));
-        unawaited(_startSoundForStatus(pending.currentStatus));
+        if (_appResumed) {
+          unawaited(_takeOverForegroundAlert(pending.currentStatus));
+        }
         _scheduleOpenAlarmDialog();
       }
     });
@@ -79,6 +95,7 @@ class _MainShellState extends ConsumerState<MainShell>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _notificationGateway.setInAppAlarmVisible(false);
     unawaited(_stopAlarmSound());
     unawaited(_notifTapSub?.cancel());
     unawaited(_nativeAlarmSub?.cancel());
@@ -129,21 +146,7 @@ class _MainShellState extends ConsumerState<MainShell>
       previous,
       next,
     ) {
-      if (next == null) {
-        _lastSoundStatus = null;
-        unawaited(_stopAlarmSound());
-        _closeActiveAlarmRoute();
-        return;
-      }
-
-      if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
-        unawaited(_triggerHapticSafely(next.currentStatus));
-      }
-      unawaited(_startSoundForStatus(next.currentStatus));
-
-      if (!_alarmDialogOpen && mounted) {
-        _scheduleOpenAlarmDialog();
-      }
+      unawaited(_handleActiveAlertChange(previous, next));
     });
 
     // Toggle "Suara Peringatan" hanya memengaruhi pemutar in-app. Saat
@@ -155,8 +158,8 @@ class _MainShellState extends ConsumerState<MainShell>
         return;
       }
       final alert = ref.read(activeAlarmAlertProvider);
-      if (alert != null) {
-        unawaited(_startSoundForStatus(alert.currentStatus));
+      if (alert != null && _appResumed) {
+        unawaited(_takeOverForegroundAlert(alert.currentStatus));
       }
     });
 
@@ -186,12 +189,16 @@ class _MainShellState extends ConsumerState<MainShell>
       return;
     }
     _alarmDialogOpen = true;
+    // Tandai pop-up segera (sebelum frame berikutnya) agar notifikasi tray
+    // yang dipicu bersamaan tidak sempat berbunyi ganda saat app di depan.
+    _notificationGateway.setInAppAlarmVisible(true);
 
     final phase = SchedulerBinding.instance.schedulerPhase;
     if (phase == SchedulerPhase.persistentCallbacks) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || ref.read(activeAlarmAlertProvider) == null) {
           _alarmDialogOpen = false;
+          _notificationGateway.setInAppAlarmVisible(false);
           return;
         }
         unawaited(_showAlarmDialog());
@@ -258,11 +265,13 @@ class _MainShellState extends ConsumerState<MainShell>
     );
     _alarmRoute = route;
     final bgGateway = ref.read(backgroundMonitorGatewayProvider);
+    _notificationGateway.setInAppAlarmVisible(true);
 
     try {
       await Navigator.of(context, rootNavigator: true).push(route);
     } finally {
       _alarmDialogOpen = false;
+      _notificationGateway.setInAppAlarmVisible(false);
       if (identical(_alarmRoute, route)) {
         _alarmRoute = null;
       }
@@ -278,6 +287,50 @@ class _MainShellState extends ConsumerState<MainShell>
       await ref.read(alarmHapticProvider)(status);
     } on Object catch (error) {
       debugPrint('TERRA: error memicu getaran alarm: $error');
+    }
+  }
+
+  Future<void> _handleActiveAlertChange(
+    StatusAlertNotification? previous,
+    StatusAlertNotification? next,
+  ) async {
+    if (next == null) {
+      // Ditanggapi pengguna atau status kembali AMAN: hentikan suara dan
+      // bersihkan notifikasi tray yang mungkin masih tampil.
+      _lastSoundStatus = null;
+      await _stopAlarmSound();
+      await _cancelStatusAlerts();
+      _closeActiveAlarmRoute();
+      return;
+    }
+
+    if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
+      unawaited(_triggerHapticSafely(next.currentStatus));
+    }
+
+    // Jadwalkan pop-up lebih dulu agar flag visibilitas langsung aktif dan
+    // notifikasi tray dari coordinator dapat ditekan saat app di depan.
+    if (!_alarmDialogOpen && mounted) {
+      _scheduleOpenAlarmDialog();
+    }
+
+    if (_appResumed) {
+      // Ambil alih dari notifikasi tray: cancel dulu, baru putar suara in-app
+      // agar tidak ada dua sumber suara berbunyi bersamaan.
+      await _takeOverForegroundAlert(next.currentStatus);
+    }
+  }
+
+  Future<void> _takeOverForegroundAlert(TerraStatus status) async {
+    await _cancelStatusAlerts();
+    await _startSoundForStatus(status);
+  }
+
+  Future<void> _cancelStatusAlerts() async {
+    try {
+      await _notificationGateway.cancelStatusAlerts();
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal membatalkan notifikasi status: $error');
     }
   }
 
@@ -315,26 +368,46 @@ class _MainShellState extends ConsumerState<MainShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
     if (state == AppLifecycleState.resumed) {
-      unawaited(_handleAppResumed());
-    } else {
-      unawaited(_handleAppBackgrounded());
+      if (!_appResumed) {
+        _appResumed = true;
+        unawaited(_handleAppResumed());
+      }
+      return;
+    }
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.hidden ||
+        state == AppLifecycleState.detached) {
+      if (_appResumed) {
+        _appResumed = false;
+        unawaited(_handleAppBackgrounded());
+      }
     }
   }
 
   Future<void> _handleAppResumed() async {
+    // Aplikasi kembali ke depan: cancel notifikasi tray lebih dulu, lalu ambil
+    // alih suara in-app bila masih ada peringatan aktif.
+    await _cancelStatusAlerts();
     final alert = ref.read(activeAlarmAlertProvider);
-    if (alert == null) {
+    if (alert == null || !mounted) {
       return;
     }
-    // Tahap 6: batalkan notifikasi tray lebih dulu (cancel) sebelum pemutar
-    // in-app mulai, agar tidak ada dua suara berbunyi bersamaan.
     await _startSoundForStatus(alert.currentStatus);
   }
 
   Future<void> _handleAppBackgrounded() async {
-    // Hentikan pemutar in-app agar tidak tumpang tindih dengan suara layanan
-    // latar (Tahap 6). Reset status agar suara diputar lagi saat foreground.
+    // Hentikan pemutar in-app lebih dulu, baru minta layanan latar memposting
+    // notifikasi status saat ini. Urutan ini mencegah suara ganda.
     _lastSoundStatus = null;
     await _stopAlarmSound();
+
+    if (!mounted || ref.read(activeAlarmAlertProvider) == null) {
+      return;
+    }
+    try {
+      await ref.read(backgroundMonitorGatewayProvider).repostCurrentAlert();
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal memposting ulang alarm latar: $error');
+    }
   }
 }
