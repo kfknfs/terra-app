@@ -12,6 +12,9 @@ import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/domain/history_repository.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
+import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 
 import '../../support/fake_dashboard_repository.dart';
 import '../../support/fake_history_repository.dart';
@@ -44,6 +47,12 @@ Widget _bungkus(
       dashboardRepositoryProvider.overrideWithValue(dashboardRepository),
       historyRepositoryProvider.overrideWithValue(historyRepository),
       clockProvider.overrideWithValue(() => _now),
+      alarmSoundGatewayProvider.overrideWithValue(
+        const NoopAlarmSoundGateway(),
+      ),
+      warningSoundStorageProvider.overrideWithValue(
+        InMemoryWarningSoundStorage(),
+      ),
     ],
     child: MaterialApp(theme: AppTheme.dark, home: const AuthGate()),
   );
