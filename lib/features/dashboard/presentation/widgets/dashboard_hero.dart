@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../domain/dashboard_condition.dart';
@@ -27,8 +28,11 @@ class DashboardHero extends StatelessWidget {
     final condition = state.condition;
     final accent = condition.accent(palette);
     final isLive = condition.isLive;
+    final duration = TerraMotion.duration(context, TerraMotion.medium);
 
-    return Container(
+    return AnimatedContainer(
+      duration: duration,
+      curve: TerraMotion.curveOut,
       decoration: BoxDecoration(
         gradient: dashboardHeroGradient(palette, condition),
         borderRadius: BorderRadius.circular(24),
@@ -67,7 +71,7 @@ class DashboardHero extends StatelessWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'KETERANGAN BAHAYA',
+                            _eyebrowLabel(condition),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
@@ -128,24 +132,26 @@ class DashboardHero extends StatelessWidget {
                 Wrap(spacing: 8, runSpacing: 8, children: _chips(palette)),
                 if (condition.isOffline && onRetry != null) ...[
                   const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: FilledButton.icon(
-                      onPressed: () => onRetry!(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: palette.dashboard.retryButton,
-                        foregroundColor: palette.dashboard.retryButtonText,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                  TerraTapScale(
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: 46,
+                      child: FilledButton.icon(
+                        onPressed: () => onRetry!(),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: palette.dashboard.retryButton,
+                          foregroundColor: palette.dashboard.retryButtonText,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
                         ),
-                      ),
-                      icon: const Icon(Icons.refresh_rounded, size: 19),
-                      label: const Text(
-                        'Coba sambungkan lagi',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
+                        icon: const Icon(Icons.refresh_rounded, size: 19),
+                        label: const Text(
+                          'Coba sambungkan lagi',
+                          style: TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ),
                     ),
@@ -157,6 +163,17 @@ class DashboardHero extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  String _eyebrowLabel(DashboardCondition condition) {
+    return switch (condition) {
+      DashboardCondition.aman => 'STATUS LERENG',
+      DashboardCondition.waspada => 'PERINGATAN DINI',
+      DashboardCondition.bahaya => 'PERINGATAN DARURAT',
+      DashboardCondition.dataUsang => 'PERINGATAN DATA',
+      DashboardCondition.koneksiTerputus => 'STATUS SAMBUNGAN',
+      DashboardCondition.menungguData => 'STATUS NODE',
+    };
   }
 
   String _description() {
@@ -371,6 +388,9 @@ class _HeroBadge extends StatelessWidget {
               ? palette.background
               : Theme.of(context).colorScheme.onPrimary)
         : accent;
+    final duration = TerraMotion.duration(context, TerraMotion.medium);
+    // Koreksi optik ikon segitiga peringatan agar terlihat seimbang di lingkaran.
+    final opticalDy = condition == DashboardCondition.waspada ? -1.5 : 0.0;
 
     return SizedBox(
       width: 92,
@@ -378,11 +398,14 @@ class _HeroBadge extends StatelessWidget {
       child: Stack(
         alignment: Alignment.center,
         children: [
-          _ring(92, 0.08),
-          _ring(72, 0.14),
-          Container(
+          _ring(92, 0.08, duration),
+          _ring(72, 0.14, duration),
+          AnimatedContainer(
+            duration: duration,
+            curve: TerraMotion.curveOut,
             width: 54,
             height: 54,
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: filled
@@ -392,15 +415,20 @@ class _HeroBadge extends StatelessWidget {
                       palette.surface,
                     ),
             ),
-            child: Icon(condition.icon, size: 26, color: iconColor),
+            child: Transform.translate(
+              offset: Offset(0, opticalDy),
+              child: Icon(condition.icon, size: 26, color: iconColor),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _ring(double size, double alpha) {
-    return Container(
+  Widget _ring(double size, double alpha, Duration duration) {
+    return AnimatedContainer(
+      duration: duration,
+      curve: TerraMotion.curveOut,
       width: size,
       height: size,
       decoration: BoxDecoration(

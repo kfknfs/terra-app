@@ -11,6 +11,8 @@ import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/updater/domain/app_update_gateway.dart';
+import 'package:terra/features/updater/providers/app_update_providers.dart';
 
 import '../../support/dashboard_fixtures.dart';
 import '../../support/fake_dashboard_repository.dart';
@@ -169,5 +171,62 @@ void main() {
     await tester.tap(find.text('Keluar'));
     await tester.pump();
     expect(bgGateway.stopCalls, 2);
+  });
+
+  testWidgets('kartu pembaruan aplikasi, changelog, dan tim pengembang berfungsi lengkap', (
+    tester,
+  ) async {
+    final now = dashboardTestNow;
+    final dashRepo = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final authRepo = MockAuthRepository(initialUser: MockAuthRepository.mockUser);
+    addTearDown(() {
+      dashRepo.dispose();
+      authRepo.dispose();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardRepositoryProvider.overrideWithValue(dashRepo),
+          authRepositoryProvider.overrideWithValue(authRepo),
+          clockProvider.overrideWithValue(() => now),
+          appUpdateGatewayProvider.overrideWithValue(
+            const MockAppUpdateGateway(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: AboutScreen(user: MockAuthRepository.mockUser),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    expect(find.text('v1.1.0'), findsAtLeastNWidgets(1));
+
+    await tester.scrollUntilVisible(find.text('Periksa Pembaruan'), 300);
+    await tester.ensureVisible(find.text('Periksa Pembaruan'));
+    await tester.pump();
+    await tester.tap(find.text('Periksa Pembaruan'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('Terbaru'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Catatan Rilis'), 300);
+    expect(find.text('Catatan Rilis'), findsOneWidget);
+    await tester.ensureVisible(find.text('Lihat riwayat rilis sebelumnya'));
+    await tester.pump();
+    await tester.tap(find.text('Lihat riwayat rilis sebelumnya'));
+    await tester.pump();
+    expect(find.text('v1.0.0'), findsOneWidget);
+
+    await tester.scrollUntilVisible(find.text('Tim Pengembang · IK-2B'), 300);
+    expect(find.text('Tim Pengembang · IK-2B'), findsOneWidget);
   });
 }

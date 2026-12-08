@@ -49,7 +49,7 @@ class FirebaseAuthRepository implements AuthRepository {
       throw const AuthFailureException(AuthFailure.generic);
     }
 
-    return _dariFirebase(pengguna)!;
+    return _dariFirebase(pengguna, fallbackPhotoUrl: akun.photoUrl)!;
   }
 
   @override
@@ -59,15 +59,20 @@ class FirebaseAuthRepository implements AuthRepository {
     await _auth.signOut();
   }
 
-  AppUser? _dariFirebase(User? pengguna) {
+  AppUser? _dariFirebase(User? pengguna, {String? fallbackPhotoUrl}) {
     if (pengguna == null) {
       return null;
     }
+
+    final resolvedPhoto = (pengguna.photoURL?.trim().isNotEmpty ?? false)
+        ? pengguna.photoURL!.trim()
+        : fallbackPhotoUrl?.trim();
 
     return AppUser(
       id: pengguna.uid,
       email: pengguna.email ?? '',
       displayName: pengguna.displayName,
+      photoUrl: (resolvedPhoto?.isNotEmpty ?? false) ? resolvedPhoto : null,
     );
   }
 }

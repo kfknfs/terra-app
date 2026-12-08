@@ -1,0 +1,54 @@
+import 'package:flutter/foundation.dart';
+
+/// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
+abstract final class AppVersionMeta {
+  static const String versionName = '1.1.0';
+  static const int buildNumber = 2;
+  static const String displayVersion = 'v$versionName';
+}
+
+/// Catatan satu rilis TERRA untuk bagian Changelog pada halaman Tentang.
+@immutable
+class ChangelogRelease {
+  const ChangelogRelease({
+    required this.version,
+    required this.buildNumber,
+    required this.dateLabel,
+    required this.title,
+    required this.changes,
+  });
+
+  final String version;
+  final int buildNumber;
+  final String dateLabel;
+  final String title;
+  final List<String> changes;
+}
+
+const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.1.0',
+    buildNumber: 2,
+    dateLabel: '8 Des 2026',
+    title: 'Audit Beranda, Maskot Geo & Auto-Updater',
+    changes: [
+      'Maskot AI Geo di tab Asisten dengan 4 ekspresi reaktif status lereng.',
+      'Foto profil Google di header seluruh tab dan kartu profil Tentang.',
+      'Auto In-App Updater via Firebase RTDB dengan unduh & pasang APK langsung.',
+      'Logo TERRA pada ikon launcher Android adaptif dan splash screen.',
+      'Audit ikon Beranda serta motion transitions pada navigasi, Hero, dan chat.',
+    ],
+  ),
+  ChangelogRelease(
+    version: 'v1.0.0',
+    buildNumber: 1,
+    dateLabel: '8 Des 2026',
+    title: 'Rilis Produksi Awal Kalibrasi Akuarium ML',
+    changes: [
+      'Sinkronisasi payload 2 Hz ESP32 (tilt 3D, median 2 dtk, zona tanah K-Means).',
+      'Pemantauan latar belakang Android + pop-up alarm darurat BAHAYA.',
+      'Asisten AI TERRA (Gemini API + fallback lokal offline) dan tab Riwayat.',
+      'Tema Gelap dan Terang lengkap mengikuti spesifikasi Figma.',
+    ],
+  ),
+];

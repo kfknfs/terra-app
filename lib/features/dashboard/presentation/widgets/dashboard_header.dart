@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
-import '../../../../core/utils/number_format.dart';
+import '../../../../core/widgets/terra_user_avatar.dart';
 import '../../../auth/domain/app_user.dart';
 import '../../domain/dashboard_condition.dart';
 import '../dashboard_style.dart';
@@ -13,10 +14,12 @@ class DashboardHeader extends StatelessWidget {
     super.key,
     required this.user,
     required this.condition,
+    this.onAvatarTap,
   });
 
   final AppUser user;
   final DashboardCondition condition;
+  final VoidCallback? onAvatarTap;
 
   @override
   Widget build(BuildContext context) {
@@ -24,24 +27,29 @@ class DashboardHeader extends StatelessWidget {
     final colors = palette.dashboard;
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        DecoratedBox(
+        Container(
+          width: 36,
+          height: 36,
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(11),
             boxShadow: palette.brightness == Brightness.dark
                 ? null
                 : [
                     BoxShadow(
                       color: colors.cardShadow,
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
+                      blurRadius: 12,
+                      offset: const Offset(0, 3),
                     ),
                   ],
           ),
+          clipBehavior: Clip.antiAlias,
           child: Image.asset(
-            'assets/images/Logo.png',
-            width: 40,
-            height: 40,
+            'assets/images/terra_logo_badge.png',
+            width: 36,
+            height: 36,
+            fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
             semanticLabel: 'Logo TERRA',
           ),
@@ -50,6 +58,7 @@ class DashboardHeader extends StatelessWidget {
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'TERRA',
@@ -63,7 +72,7 @@ class DashboardHeader extends StatelessWidget {
                   color: palette.textPrimary,
                 ),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 2),
               Text(
                 SensorLabels.node,
                 maxLines: 1,
@@ -80,7 +89,7 @@ class DashboardHeader extends StatelessWidget {
         const SizedBox(width: 8),
         _ConditionPill(condition: condition),
         const SizedBox(width: 8),
-        _UserAvatar(name: user.namaTampilan),
+        TerraUserAvatar(user: user, size: 36, onTap: onAvatarTap),
       ],
     );
   }
@@ -96,8 +105,11 @@ class _ConditionPill extends StatelessWidget {
     final palette = TerraPalette.of(context);
     final accent = condition.textColor(palette);
     final soft = condition.soft(palette);
+    final duration = TerraMotion.duration(context, TerraMotion.tab);
 
-    return Container(
+    return AnimatedContainer(
+      duration: duration,
+      curve: TerraMotion.curveOut,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: soft,
@@ -124,46 +136,6 @@ class _ConditionPill extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
-    final initial = formatInitial(name);
-
-    return Tooltip(
-      message: name,
-      child: Semantics(
-        label: 'Pengguna $name',
-        image: true,
-        child: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.avatarSurface,
-            border: Border.all(color: colors.avatarBorder, width: 1.2),
-          ),
-          child: Text(
-            initial,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1,
-              fontWeight: FontWeight.w700,
-              color: colors.avatarText,
-            ),
-          ),
-        ),
       ),
     );
   }

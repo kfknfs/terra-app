@@ -12,6 +12,7 @@ import 'package:terra/features/ai_agent/domain/terra_ai_models.dart';
 import 'package:terra/features/ai_agent/domain/terra_ai_prompt.dart';
 import 'package:terra/features/ai_agent/domain/terra_local_advisor.dart';
 import 'package:terra/features/ai_agent/presentation/ai_agent_screen.dart';
+import 'package:terra/features/ai_agent/presentation/widgets/geo_mascot_avatar.dart';
 import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/dashboard/domain/dashboard_condition.dart';
@@ -57,6 +58,7 @@ void main() {
 
   test('guardrail topik menerima pertanyaan TERRA/longsor dan menolak topik di luar konteks', () {
     expect(isTopicRelevantToTerra('Bagaimana kondisi lereng saat ini?'), isTrue);
+    expect(isTopicRelevantToTerra('Halo Geo, bagaimana kondisi lereng?'), isTrue);
     expect(isTopicRelevantToTerra('Ringkas riwayat 24 jam'), isTrue);
     expect(isTopicRelevantToTerra('Langkah mitigasi evakuasi longsor'), isTrue);
     expect(isTopicRelevantToTerra('Halo'), isTrue);
@@ -189,6 +191,19 @@ void main() {
     expect(fallbackReply.text, contains('WASPADA'));
   });
 
+  test('GeoMascotAvatar memetakan 4 ekspresi aset sesuai kondisi dan fault', () {
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.aman), 'assets/images/geo_aman.png');
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.waspada), 'assets/images/geo_waspada.png');
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.bahaya), 'assets/images/geo_bahaya.png');
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.menungguData), 'assets/images/geo_idle.png');
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.dataUsang), 'assets/images/geo_idle.png');
+    expect(GeoMascotAvatar.assetFor(DashboardCondition.koneksiTerputus), 'assets/images/geo_idle.png');
+    expect(
+      GeoMascotAvatar.assetFor(DashboardCondition.aman, isSensorFault: true),
+      'assets/images/geo_waspada.png',
+    );
+  });
+
   testWidgets('AiAgentScreen merender di tema Gelap/Terang 360x640, kirim pesan, toggle konteks, dan fallback error', (tester) async {
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2.0;
@@ -231,6 +246,8 @@ void main() {
     await tester.pump(const Duration(milliseconds: 30));
 
     expect(tester.takeException(), isNull);
+    expect(find.byType(GeoMascotAvatar), findsAtLeastNWidgets(2));
+    expect(find.textContaining('Geo'), findsAtLeastNWidgets(1));
     expect(find.textContaining('utamakan alarm utama TERRA'), findsOneWidget);
     expect(find.text('Gemini AI'), findsOneWidget);
     expect(find.text('Analisis kondisi saat ini'), findsOneWidget);

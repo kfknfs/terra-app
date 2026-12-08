@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../../core/theme/theme_mode_provider.dart';
 import '../../../core/utils/number_format.dart';
+import '../../../core/widgets/terra_user_avatar.dart';
 import '../../ai_agent/providers/ai_agent_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
@@ -15,9 +17,12 @@ import '../../dashboard/presentation/widgets/dashboard_header.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/providers/notification_providers.dart';
+import '../../updater/presentation/app_update_dialog.dart';
+import '../../updater/providers/app_update_providers.dart';
+import '../domain/app_changelog.dart';
 
-/// Halaman Tentang: identitas aplikasi, profil, pemilih tema, referensi,
-/// tim pengembang, dan tombol keluar.
+/// Halaman Tentang: identitas aplikasi, profil, pembaruan, changelog, tema,
+/// referensi, tim pengembang, dan tombol keluar.
 class AboutScreen extends ConsumerWidget {
   const AboutScreen({super.key, required this.user});
 
@@ -31,6 +36,7 @@ class AboutScreen extends ConsumerWidget {
     );
     final themeMode = ref.watch(themeModeProvider);
     final monitorStatus = ref.watch(backgroundMonitorStatusProvider);
+    final updateState = ref.watch(appUpdateControllerProvider);
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -53,6 +59,10 @@ class AboutScreen extends ConsumerWidget {
               _BackgroundAlertCard(status: monitorStatus),
               const SizedBox(height: 12),
             ],
+            _AppUpdateCard(state: updateState),
+            const SizedBox(height: 12),
+            const _ChangelogCard(),
+            const SizedBox(height: 12),
             const _ReferenceCard(),
             const SizedBox(height: 12),
             const _TeamCard(),
@@ -126,7 +136,7 @@ class _BrandCard extends StatelessWidget {
             width: 66,
             height: 66,
             decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(18),
               boxShadow: [
                 BoxShadow(
                   color: accent.withValues(alpha: 0.35),
@@ -137,8 +147,9 @@ class _BrandCard extends StatelessWidget {
             ),
             clipBehavior: Clip.antiAlias,
             child: Image.asset(
-              'assets/images/Logo.png',
+              'assets/images/terra_logo_badge.png',
               fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
               semanticLabel: 'Logo TERRA',
             ),
           ),
@@ -169,7 +180,7 @@ class _BrandCard extends StatelessWidget {
             runSpacing: 8,
             alignment: WrapAlignment.center,
             children: const [
-              _BrandChip(label: 'v1.0.0'),
+              _BrandChip(label: AppVersionMeta.displayVersion),
               _BrandChip(label: 'Flutter 3.x'),
               _BrandChip(label: 'Firebase RTDB'),
             ],
@@ -219,31 +230,12 @@ class _ProfileCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
 
     return DashboardCard(
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.avatarSurface,
-              border: Border.all(color: colors.avatarBorder, width: 1.2),
-            ),
-            child: Text(
-              formatInitial(user.namaTampilan),
-              style: TextStyle(
-                fontSize: 19,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                color: colors.avatarText,
-              ),
-            ),
-          ),
+          TerraUserAvatar(user: user, size: 48),
           const SizedBox(width: 14),
           Expanded(
             child: Column(
@@ -761,6 +753,432 @@ class _PermissionCheckRow extends StatelessWidget {
                 ),
               ),
             ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppUpdateCard extends ConsumerStatefulWidget {
+  const _AppUpdateCard({required this.state});
+
+  final AppUpdateState state;
+
+  @override
+  ConsumerState<_AppUpdateCard> createState() => _AppUpdateCardState();
+}
+
+class _AppUpdateCardState extends ConsumerState<_AppUpdateCard>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(
+        ref
+            .read(appUpdateControllerProvider.notifier)
+            .resumeInstallAfterPermission(),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final state = widget.state;
+    final hasUpdate = state.hasAvailableUpdate;
+    final update = state.availableUpdate;
+
+    final (String pillLabel, Color pillColor, Color pillSurface) =
+        switch (state.phase) {
+          AppUpdatePhase.checking => (
+            'Memeriksa',
+            palette.accent,
+            palette.accent.withValues(alpha: 0.12),
+          ),
+          AppUpdatePhase.downloading => (
+            'Mengunduh',
+            palette.accent,
+            palette.accent.withValues(alpha: 0.12),
+          ),
+          AppUpdatePhase.permissionRequired => (
+            'Perlu Izin',
+            palette.warningText,
+            colors.warningSoft,
+          ),
+          AppUpdatePhase.error => (
+            'Gagal',
+            palette.dangerText,
+            colors.dangerSoft,
+          ),
+          _ when hasUpdate => (
+            'Tersedia ${update!.normalizedVersionLabel}',
+            palette.warningText,
+            colors.warningSoft,
+          ),
+          AppUpdatePhase.upToDate => (
+            'Terbaru',
+            palette.safeText,
+            colors.safeSoft,
+          ),
+          _ => ('Siap', palette.textMuted, colors.surfaceMuted),
+        };
+
+    final subtitle = switch (state.phase) {
+      AppUpdatePhase.checking => 'Memeriksa versi terbaru di server TERRA...',
+      AppUpdatePhase.upToDate =>
+        'Kamu sudah menggunakan versi TERRA terbaru.',
+      AppUpdatePhase.error when state.errorMessage != null =>
+        state.errorMessage!,
+      _ when hasUpdate =>
+        'Pembaruan ${update!.normalizedVersionLabel} (Build ${update.buildNumber}) siap dipasang.',
+      _ => 'Cek rilis baru langsung dari dalam aplikasi via Firebase RTDB.',
+    };
+
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              DashboardIconBadge(
+                icon: Icons.system_update_rounded,
+                color: palette.accent,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Pembaruan Aplikasi',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: pillSurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: pillColor.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  pillLabel,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: pillColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Versi terpasang: ${state.installed.displayVersion} '
+                  '(Build ${state.installed.buildNumber})',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.4,
+                    color: state.phase == AppUpdatePhase.error
+                        ? palette.dangerText
+                        : palette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          TerraTapScale(
+            enabled: state.phase != AppUpdatePhase.checking &&
+                state.phase != AppUpdatePhase.downloading,
+            child: SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: FilledButton.icon(
+                onPressed: state.phase == AppUpdatePhase.checking ||
+                        state.phase == AppUpdatePhase.downloading
+                    ? null
+                    : () {
+                        if (hasUpdate) {
+                          unawaited(
+                            showDialog<void>(
+                              context: context,
+                              barrierDismissible: !state.isForceUpdate,
+                              builder: (_) => const AppUpdateDialog(),
+                            ),
+                          );
+                        } else {
+                          unawaited(
+                            ref
+                                .read(appUpdateControllerProvider.notifier)
+                                .checkForUpdate(silent: false),
+                          );
+                        }
+                      },
+                style: FilledButton.styleFrom(
+                  backgroundColor: hasUpdate
+                      ? palette.accent
+                      : palette.accent.withValues(alpha: 0.14),
+                  foregroundColor: hasUpdate
+                      ? Theme.of(context).colorScheme.onPrimary
+                      : palette.accent,
+                  elevation: 0,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                icon: Icon(
+                  hasUpdate
+                      ? Icons.download_rounded
+                      : Icons.refresh_rounded,
+                  size: 18,
+                ),
+                label: Text(
+                  hasUpdate ? 'Lihat & Pasang Pembaruan' : 'Periksa Pembaruan',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangelogCard extends StatefulWidget {
+  const _ChangelogCard();
+
+  @override
+  State<_ChangelogCard> createState() => _ChangelogCardState();
+}
+
+class _ChangelogCardState extends State<_ChangelogCard> {
+  bool _showHistory = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final visibleReleases = _showHistory
+        ? terraChangelogReleases
+        : terraChangelogReleases.take(1).toList(growable: false);
+
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          DashboardSectionHeader(
+            icon: Icons.history_edu_rounded,
+            title: 'Catatan Rilis',
+            badge: 'Changelog',
+            color: palette.accent,
+          ),
+          const SizedBox(height: 12),
+          for (var i = 0; i < visibleReleases.length; i++) ...[
+            if (i > 0) const SizedBox(height: 10),
+            _ChangelogReleaseTile(
+              release: visibleReleases[i],
+              isCurrent: i == 0,
+            ),
+          ],
+          if (terraChangelogReleases.length > 1) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => setState(() => _showHistory = !_showHistory),
+              borderRadius: BorderRadius.circular(10),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: colors.surfaceMuted,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: colors.cardBorder),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      _showHistory
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: palette.accent,
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      _showHistory
+                          ? 'Sembunyikan rilis sebelumnya'
+                          : 'Lihat riwayat rilis sebelumnya',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.accent,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _ChangelogReleaseTile extends StatelessWidget {
+  const _ChangelogReleaseTile({
+    required this.release,
+    required this.isCurrent,
+  });
+
+  final ChangelogRelease release;
+  final bool isCurrent;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: colors.surfaceMuted,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: isCurrent
+              ? palette.accent.withValues(alpha: 0.28)
+              : colors.cardBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: isCurrent
+                      ? palette.accent.withValues(alpha: 0.14)
+                      : colors.chipSurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: isCurrent
+                        ? palette.accent.withValues(alpha: 0.32)
+                        : colors.chipBorder,
+                  ),
+                ),
+                child: Text(
+                  release.version,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    color: isCurrent ? palette.accent : palette.textSecondary,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                release.dateLabel,
+                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            release.title,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.3,
+              fontWeight: FontWeight.w700,
+              color: palette.textPrimary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < release.changes.length; i++) ...[
+            if (i > 0) const SizedBox(height: 4),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '\u2022',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                    color: palette.accent,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    release.changes[i],
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.38,
+                      color: palette.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ],
       ),
     );

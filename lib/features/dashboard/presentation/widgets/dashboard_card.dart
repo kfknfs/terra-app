@@ -48,12 +48,14 @@ class DashboardSectionHeader extends StatelessWidget {
     required this.title,
     this.badge,
     this.color,
+    this.leadingIcon,
   });
 
   final IconData icon;
   final String title;
   final String? badge;
   final Color? color;
+  final Widget? leadingIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -62,7 +64,11 @@ class DashboardSectionHeader extends StatelessWidget {
 
     return Row(
       children: [
-        DashboardIconBadge(icon: icon, color: accent),
+        DashboardIconBadge(
+          icon: icon,
+          color: accent,
+          child: leadingIcon,
+        ),
         const SizedBox(width: 11),
         Expanded(
           child: Align(
@@ -100,8 +106,9 @@ class DashboardIconBadge extends StatelessWidget {
     required this.color,
     this.background,
     this.size = 36,
-    this.iconSize = 20,
-    this.radius = 12,
+    this.iconSize = 19,
+    this.radius = 11,
+    this.child,
   });
 
   final IconData icon;
@@ -110,18 +117,20 @@ class DashboardIconBadge extends StatelessWidget {
   final double size;
   final double iconSize;
   final double radius;
+  final Widget? child;
 
   @override
   Widget build(BuildContext context) {
     return Container(
       width: size,
       height: size,
+      alignment: Alignment.center,
       decoration: BoxDecoration(
         color: background ?? color.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: color.withValues(alpha: 0.16)),
+        border: Border.all(color: color.withValues(alpha: 0.20)),
       ),
-      child: Icon(icon, size: iconSize, color: color),
+      child: child ?? Icon(icon, size: iconSize, color: color),
     );
   }
 }

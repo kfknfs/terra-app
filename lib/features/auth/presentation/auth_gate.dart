@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../shell/presentation/main_shell.dart';
 import '../providers/auth_providers.dart';
@@ -9,23 +10,41 @@ import 'login_screen.dart';
 /// Menentukan layar berdasarkan status sesi pengguna.
 ///
 /// Belum masuk menampilkan layar Login, sedangkan sesi aktif menampilkan
-/// kerangka navigasi Dashboard, Riwayat, dan Tentang.
-class AuthGate extends ConsumerWidget {
+/// kerangka navigasi Dashboard, Riwayat, Asisten, dan Tentang.
+class AuthGate extends ConsumerStatefulWidget {
   const AuthGate({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AuthGate> createState() => _AuthGateState();
+}
+
+class _AuthGateState extends ConsumerState<AuthGate> {
+  String? _initialStateKey;
+
+  @override
+  Widget build(BuildContext context) {
     final authState = ref.watch(authStateProvider);
 
-    return authState.when(
+    final (String stateKey, Widget child) = authState.when(
       data: (user) {
         if (user == null) {
-          return const LoginScreen();
+          return ('login', const LoginScreen());
         }
-        return MainShell(user: user);
+        return ('shell-${user.id}', MainShell(user: user));
       },
-      loading: () => const _AuthLoading(),
-      error: (_, _) => const _AuthError(),
+      loading: () => ('loading', const _AuthLoading()),
+      error: (_, _) => ('error', const _AuthError()),
+    );
+
+    _initialStateKey ??= stateKey;
+    final shouldAnimate = stateKey != _initialStateKey;
+
+    return TerraFadeSlideIn(
+      key: ValueKey(stateKey),
+      animate: shouldAnimate,
+      offsetY: 6,
+      duration: TerraMotion.medium,
+      child: child,
     );
   }
 }

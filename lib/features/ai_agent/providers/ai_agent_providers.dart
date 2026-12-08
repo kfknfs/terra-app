@@ -73,8 +73,8 @@ class AiAgentController extends Notifier<AiAgentState> {
       id: 'welcome',
       role: AiMessageRole.assistant,
       text:
-          'Halo, saya Asisten TERRA. Tanyakan kondisi sensor Node-01 saat ini, '
-          'ringkasan riwayat 24 jam, arti ambang kemiringan, atau langkah '
+          'Halo, saya Geo, Asisten TERRA. Tanyakan kondisi sensor Node-01 saat '
+          'ini, ringkasan riwayat 24 jam, arti ambang kemiringan, atau langkah '
           'mitigasi dan evakuasi longsor.',
       timestamp: now,
     );

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../domain/dashboard_condition.dart';
 import '../../domain/terra_status.dart';
@@ -71,8 +72,12 @@ class _StatusRow extends StatelessWidget {
     };
     final accent = condition.accent(palette);
     final soft = condition.soft(palette);
+    final duration = TerraMotion.duration(context, TerraMotion.tab);
+    final opticalDy = condition == DashboardCondition.waspada ? -1.0 : 0.0;
 
-    return Container(
+    return AnimatedContainer(
+      duration: duration,
+      curve: TerraMotion.curveOut,
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
         color: active
@@ -97,8 +102,14 @@ class _StatusRow extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 10),
-            Icon(condition.icon, size: 17, color: accent),
-            const SizedBox(width: 7),
+            Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: (1 + opticalDy).clamp(0.0, 4.0)),
+                child: Icon(condition.icon, size: 17, color: accent),
+              ),
+            ),
+            const SizedBox(width: 8),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,

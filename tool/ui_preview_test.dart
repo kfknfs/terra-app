@@ -32,6 +32,9 @@ import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
+import 'package:terra/features/updater/domain/app_update_info.dart';
+import 'package:terra/features/updater/presentation/app_update_dialog.dart';
+import 'package:terra/features/updater/providers/app_update_providers.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
 bool _fontsLoaded = false;
@@ -136,7 +139,9 @@ Future<void> _pumpAndWarm(WidgetTester tester) async {
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 80)),
   );
-  await tester.pump(const Duration(milliseconds: 30));
+  await tester.pump(const Duration(milliseconds: 160));
+  await tester.pump(const Duration(milliseconds: 200));
+  await tester.pump(const Duration(milliseconds: 120));
 }
 
 void _configurePhoneViewport(WidgetTester tester, {double height = 1600}) {
@@ -255,6 +260,8 @@ Widget _shellPreviewApp({
   BackgroundMonitorGateway? backgroundMonitorGateway,
   TerraAiGateway? aiGateway,
   AiAgentState? aiInitialState,
+  bool showAboutBadge = false,
+  Widget? customOverlay,
 }) {
   return ProviderScope(
     overrides: [
@@ -287,9 +294,25 @@ Widget _shellPreviewApp({
             body: body,
             bottomNavigationBar: TerraBottomNavigationBar(
               index: navIndex,
+              showAboutBadge: showAboutBadge,
               onChanged: (_) {},
             ),
           );
+          if (customOverlay != null) {
+            return Stack(
+              children: [
+                scaffold,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.64),
+                    ),
+                  ),
+                ),
+                Center(child: customOverlay),
+              ],
+            );
+          }
           if (popupAlarmOverlay != null) {
             return _withPopupAlarmOverlay(
               scaffold,
@@ -1244,6 +1267,105 @@ void main() {
       ),
     );
   });
+
+  testWidgets('render preview Tentang Updater & Changelog (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 2200);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.dark),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -480));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_updater_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Modal Auto-Updater (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        customOverlay: AppUpdateDialog(overrideState: _previewUpdateState()),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/modal_updater_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Modal Auto-Updater (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        customOverlay: AppUpdateDialog(overrideState: _previewUpdateState()),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/modal_updater_light.png'),
+    );
+  });
+}
+
+AppUpdateState _previewUpdateState() {
+  return AppUpdateState(
+    phase: AppUpdatePhase.available,
+    installed: const InstalledAppVersion(versionName: '1.1.0', buildNumber: 2),
+    availableUpdate: AppUpdateInfo(
+      latestVersion: '1.2.0',
+      buildNumber: 3,
+      apkUrl: Uri.parse('https://github.com/aphelion-iot/terra-releases/releases/download/v1.2.0/terra.apk'),
+      releaseNotes: const [
+        'Kalibrasi kompensasi suhu probe tanah v2.',
+        'Maskot AI Geo mendukung ringkasan 48 jam.',
+        'Optimalisasi layanan latar Android 15.',
+      ],
+    ),
+  );
 }
 
 class _PreviewAiAgentController extends AiAgentController {
