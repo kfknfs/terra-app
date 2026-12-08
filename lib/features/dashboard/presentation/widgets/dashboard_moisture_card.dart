@@ -31,7 +31,7 @@ class DashboardMoistureCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DashboardSectionHeader(
-              icon: Icons.water_drop_outlined,
+              icon: Icons.water_drop_rounded,
               title: 'Sensor Kelembapan Tanah',
               badge: SensorLabels.moisture,
               color: condition.isLive ? colors.chartMoisture : colors.stale,

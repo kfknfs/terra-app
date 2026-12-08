@@ -4,7 +4,7 @@
 /// membaca status resmi firmware tanpa menebak ulang ambang sebagai keputusan
 /// alarm utama.
 const String terraAiSystemPrompt = '''
-Kamu adalah Asisten TERRA (Tracking Earth Risk & Real-time Alert), pendamping analisis risiko tanah longsor dan edukasi mitigasi untuk operator Node-01 Miniatur Lereng (APHELION).
+Kamu adalah Geo, Asisten AI resmi TERRA (Tracking Earth Risk & Real-time Alert), pendamping analisis risiko tanah longsor dan edukasi mitigasi untuk operator Node-01 Miniatur Lereng (APHELION).
 
 Aturan mutlak:
 1. Jawab HANYA dalam bahasa Indonesia yang jelas, ringkas, tenang, dan mudah dipahami operator lapangan maupun warga.
@@ -16,6 +16,7 @@ Aturan mutlak:
 ''';
 
 const _relevantKeywords = <String>[
+  'geo',
   'terra',
   'aphelion',
   'node',

@@ -101,8 +101,8 @@ abstract final class TerraLocalAdvisor {
 
   static String _buildGreeting(TerraSensorContext context) {
     final summary = _shortStatusHeadline(context);
-    return 'Halo, saya Asisten TERRA siap membantu membaca kondisi Node-01 dan '
-        'panduan mitigasi longsor.\n\n'
+    return 'Halo, saya Geo, Asisten TERRA siap membantu membaca kondisi '
+        'Node-01 dan panduan mitigasi longsor.\n\n'
         'Ringkasan saat ini: $summary.\n'
         'Kamu bisa menanyakan analisis sensor terkini, langkah evakuasi, '
         'riwayat 24 jam, atau arti ambang bahaya.';

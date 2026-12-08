@@ -2,12 +2,13 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../domain/dashboard_view_state.dart';
 import '../dashboard_style.dart';
 
-/// Grid 2×2 nilai sensor utama.
+/// Grid 2x2 nilai sensor utama dengan keselarasan ikon dan transisi halus.
 class DashboardMetricGrid extends StatelessWidget {
   const DashboardMetricGrid({super.key, required this.state});
 
@@ -40,7 +41,11 @@ class DashboardMetricGrid extends StatelessWidget {
                   suffix: suffix,
                   accent: accent,
                   valueColor: valueColor,
-                  icon: _TiltGlyph(angle: 0, color: accent),
+                  icon: _TiltDialGlyph(
+                    angleDegrees: waiting ? null : telemetry?.roll,
+                    isPitch: false,
+                    color: accent,
+                  ),
                 ),
               ),
               const SizedBox(width: 10),
@@ -51,7 +56,11 @@ class DashboardMetricGrid extends StatelessWidget {
                   suffix: suffix,
                   accent: accent,
                   valueColor: valueColor,
-                  icon: _TiltGlyph(angle: -0.42, color: accent),
+                  icon: _TiltDialGlyph(
+                    angleDegrees: waiting ? null : telemetry?.pitch,
+                    isPitch: true,
+                    color: accent,
+                  ),
                 ),
               ),
             ],
@@ -70,7 +79,7 @@ class DashboardMetricGrid extends StatelessWidget {
                   accent: accent,
                   valueColor: valueColor,
                   icon: Icon(
-                    Icons.water_drop_outlined,
+                    Icons.water_drop_rounded,
                     size: 20,
                     color: accent,
                   ),
@@ -116,12 +125,13 @@ class _MetricCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
+    final duration = TerraMotion.duration(context, TerraMotion.tab);
 
     return Container(
       padding: const EdgeInsets.all(13),
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(18),
+        borderRadius: BorderRadius.circular(20),
         border: Border.all(color: colors.cardBorder),
       ),
       child: Column(
@@ -130,18 +140,20 @@ class _MetricCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Container(
+              AnimatedContainer(
+                duration: duration,
+                curve: TerraMotion.curveOut,
                 width: 40,
                 height: 40,
                 alignment: Alignment.center,
                 decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent.withValues(alpha: 0.10),
-                  border: Border.all(color: accent.withValues(alpha: 0.45)),
+                  borderRadius: BorderRadius.circular(11),
+                  color: accent.withValues(alpha: 0.12),
+                  border: Border.all(color: accent.withValues(alpha: 0.24)),
                 ),
                 child: icon,
               ),
-              const SizedBox(width: 9),
+              const SizedBox(width: 10),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -182,7 +194,7 @@ class _MetricCard extends StatelessWidget {
           if (suffix != null) ...[
             const SizedBox(height: 5),
             Padding(
-              padding: const EdgeInsets.only(left: 49),
+              padding: const EdgeInsets.only(left: 50),
               child: Text(
                 suffix!,
                 maxLines: 1,
@@ -203,52 +215,134 @@ class _MetricCard extends StatelessWidget {
   }
 }
 
-/// Ikon lingkaran dengan garis miring untuk Roll/Pitch.
-class _TiltGlyph extends StatelessWidget {
-  const _TiltGlyph({required this.angle, required this.color});
+/// Ikon inklinometer presisi untuk Roll (horisontal) & Pitch (longitudinal).
+class _TiltDialGlyph extends StatelessWidget {
+  const _TiltDialGlyph({
+    required this.angleDegrees,
+    required this.isPitch,
+    required this.color,
+  });
 
-  final double angle;
+  final double? angleDegrees;
+  final bool isPitch;
   final Color color;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 22,
-      height: 22,
-      child: CustomPaint(
-        painter: _TiltGlyphPainter(angle: angle, color: color),
-      ),
+    final targetDeg = (angleDegrees ?? (isPitch ? -18.0 : 0.0))
+        .clamp(-45.0, 45.0)
+        .toDouble();
+    final targetRad = targetDeg * math.pi / 180.0;
+    final duration = TerraMotion.duration(context, TerraMotion.medium);
+
+    if (duration == Duration.zero) {
+      return SizedBox(
+        width: 21,
+        height: 21,
+        child: CustomPaint(
+          painter: _TiltDialPainter(
+            angleRad: targetRad,
+            isPitch: isPitch,
+            color: color,
+          ),
+        ),
+      );
+    }
+
+    return TweenAnimationBuilder<double>(
+      tween: Tween<double>(end: targetRad),
+      duration: duration,
+      curve: TerraMotion.curveOut,
+      builder: (_, animatedRad, _) {
+        return SizedBox(
+          width: 21,
+          height: 21,
+          child: CustomPaint(
+            painter: _TiltDialPainter(
+              angleRad: animatedRad,
+              isPitch: isPitch,
+              color: color,
+            ),
+          ),
+        );
+      },
     );
   }
 }
 
-class _TiltGlyphPainter extends CustomPainter {
-  const _TiltGlyphPainter({required this.angle, required this.color});
+class _TiltDialPainter extends CustomPainter {
+  const _TiltDialPainter({
+    required this.angleRad,
+    required this.isPitch,
+    required this.color,
+  });
 
-  final double angle;
+  final double angleRad;
+  final bool isPitch;
   final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
     final center = size.center(Offset.zero);
     final radius = math.min(size.width, size.height) / 2 - 1.2;
-    final ring = Paint()
-      ..color = color.withValues(alpha: 0.75)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    canvas.drawCircle(center, radius, ring);
 
-    final line = Paint()
-      ..color = color
-      ..strokeWidth = 2
+    final ringPaint = Paint()
+      ..color = color.withValues(alpha: 0.36)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5;
+    canvas.drawCircle(center, radius, ringPaint);
+
+    // Tanda horizon (Roll) atau busur atas-bawah (Pitch) agar mudah dibedakan.
+    final refPaint = Paint()
+      ..color = color.withValues(alpha: 0.55)
+      ..strokeWidth = 1.3
       ..strokeCap = StrokeCap.round;
-    final dx = math.cos(angle) * radius * 0.62;
-    final dy = math.sin(angle) * radius * 0.62;
-    canvas.drawLine(center.translate(-dx, -dy), center.translate(dx, dy), line);
+
+    if (isPitch) {
+      canvas.drawLine(
+        Offset(center.dx, center.dy - radius),
+        Offset(center.dx, center.dy - radius + 2.2),
+        refPaint,
+      );
+      canvas.drawLine(
+        Offset(center.dx, center.dy + radius - 2.2),
+        Offset(center.dx, center.dy + radius),
+        refPaint,
+      );
+    } else {
+      canvas.drawLine(
+        Offset(center.dx - radius, center.dy),
+        Offset(center.dx - radius + 2.2, center.dy),
+        refPaint,
+      );
+      canvas.drawLine(
+        Offset(center.dx + radius - 2.2, center.dy),
+        Offset(center.dx + radius, center.dy),
+        refPaint,
+      );
+    }
+
+    final barHalf = radius * 0.68;
+    final dx = math.cos(angleRad) * barHalf;
+    final dy = math.sin(angleRad) * barHalf;
+    final barPaint = Paint()
+      ..color = color
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      center.translate(-dx, -dy),
+      center.translate(dx, dy),
+      barPaint,
+    );
+
+    final pivotPaint = Paint()..color = color;
+    canvas.drawCircle(center, 2.0, pivotPaint);
   }
 
   @override
-  bool shouldRepaint(covariant _TiltGlyphPainter oldDelegate) {
-    return oldDelegate.angle != angle || oldDelegate.color != color;
+  bool shouldRepaint(covariant _TiltDialPainter oldDelegate) {
+    return oldDelegate.angleRad != angleRad ||
+        oldDelegate.isPitch != isPitch ||
+        oldDelegate.color != color;
   }
 }

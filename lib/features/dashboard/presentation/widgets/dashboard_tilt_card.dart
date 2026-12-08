@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
@@ -19,6 +21,7 @@ class DashboardTiltCard extends StatelessWidget {
     final colors = palette.dashboard;
     final condition = state.condition;
     final telemetry = state.telemetry;
+    final headerColor = condition.isLive ? palette.accent : colors.stale;
     final valueColor = condition.isLive
         ? condition.textColor(palette)
         : palette.textSecondary;
@@ -30,10 +33,11 @@ class DashboardTiltCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             DashboardSectionHeader(
-              icon: Icons.change_history_rounded,
+              icon: Icons.architecture_rounded,
               title: 'Sensor Kemiringan',
               badge: SensorLabels.tilt,
-              color: condition.isLive ? palette.accent : colors.stale,
+              color: headerColor,
+              leadingIcon: _SlopeAngleIcon(color: headerColor),
             ),
             const SizedBox(height: 14),
             Text(
@@ -194,5 +198,57 @@ class _TiltInfoChip extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Ikon sudut lereng: garis alas + bidang miring + busur derajat.
+class _SlopeAngleIcon extends StatelessWidget {
+  const _SlopeAngleIcon({required this.color});
+
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 19,
+      height: 19,
+      child: CustomPaint(painter: _SlopeAnglePainter(color: color)),
+    );
+  }
+}
+
+class _SlopeAnglePainter extends CustomPainter {
+  const _SlopeAnglePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.9
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    final baseLeft = Offset(size.width * 0.14, size.height * 0.78);
+    final baseRight = Offset(size.width * 0.88, size.height * 0.78);
+    final slopeTop = Offset(size.width * 0.78, size.height * 0.24);
+
+    canvas.drawLine(baseLeft, baseRight, stroke);
+    canvas.drawLine(baseLeft, slopeTop, stroke);
+
+    final arcPaint = Paint()
+      ..color = color.withValues(alpha: 0.75)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5
+      ..strokeCap = StrokeCap.round;
+    final arcRect = Rect.fromCircle(center: baseLeft, radius: size.width * 0.36);
+    canvas.drawArc(arcRect, -math.pi * 0.24, math.pi * 0.24, false, arcPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SlopeAnglePainter oldDelegate) {
+    return oldDelegate.color != color;
   }
 }

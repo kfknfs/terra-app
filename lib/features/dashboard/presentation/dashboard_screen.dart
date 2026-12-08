@@ -27,9 +27,10 @@ import 'widgets/dashboard_vibration_card.dart';
 /// koneksi terputus menyembunyikan Sensor Getaran serta Arti Status, sedangkan
 /// menunggu data mengganti detail sensor dengan Status Koneksi.
 class DashboardScreen extends ConsumerWidget {
-  const DashboardScreen({super.key, required this.user});
+  const DashboardScreen({super.key, required this.user, this.onOpenAbout});
 
   final AppUser user;
+  final VoidCallback? onOpenAbout;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -45,7 +46,11 @@ class DashboardScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            DashboardHeader(user: user, condition: state.condition),
+            DashboardHeader(
+              user: user,
+              condition: state.condition,
+              onAvatarTap: onOpenAbout,
+            ),
             const SizedBox(height: 16),
             DashboardHero(
               state: state,

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
 import '../../ai_agent/presentation/ai_agent_screen.dart';
@@ -15,13 +16,14 @@ import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/domain/status_alert_tracker.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
+import '../../updater/presentation/app_update_dialog.dart';
+import '../../updater/providers/app_update_providers.dart';
 import 'widgets/terra_bottom_nav.dart';
 
 /// Kerangka navigasi utama setelah pengguna masuk.
 ///
-/// [IndexedStack] menjaga Dashboard dan pemantauan notifikasi tetap hidup saat
-/// berpindah tab, sehingga timer kesegaran data, grafik tren, dan peringatan
-/// status tetap aktif lintas tab.
+/// [TerraTabViewport] menjaga Dashboard dan pemantauan notifikasi tetap hidup
+/// saat berpindah tab sambil memberi transisi halus antar halaman.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.user});
 
@@ -34,7 +36,9 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell> {
   int _index = 0;
   bool _alarmDialogOpen = false;
+  bool _updateDialogOpen = false;
   RawDialogRoute<void>? _alarmRoute;
+  RawDialogRoute<void>? _updateRoute;
   StreamSubscription<String?>? _notifTapSub;
   StreamSubscription<Map<String, Object?>>? _nativeAlarmSub;
 
@@ -63,6 +67,11 @@ class _MainShellState extends ConsumerState<MainShell> {
         unawaited(_triggerHapticSafely(pending.currentStatus));
         _scheduleOpenAlarmDialog();
       }
+      unawaited(
+        ref.read(appUpdateControllerProvider.notifier).checkForUpdate(
+              silent: true,
+            ),
+      );
     });
   }
 
@@ -108,10 +117,17 @@ class _MainShellState extends ConsumerState<MainShell> {
     ref.read(activeAlarmAlertProvider.notifier).show(alert);
   }
 
+  void _selectTab(int index) {
+    if (mounted && index != _index) {
+      setState(() => _index = index);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     ref.watch(statusAlertCoordinatorProvider);
+    final updateState = ref.watch(appUpdateControllerProvider);
 
     ref.listen<StatusAlertNotification?>(activeAlarmAlertProvider, (
       previous,
@@ -122,6 +138,9 @@ class _MainShellState extends ConsumerState<MainShell> {
         return;
       }
 
+      // Alarm darurat selalu memprioritaskan pop-up keselamatan di atas modal lain.
+      _closeActiveUpdateRoute();
+
       if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
         unawaited(_triggerHapticSafely(next.currentStatus));
       }
@@ -131,24 +150,44 @@ class _MainShellState extends ConsumerState<MainShell> {
       }
     });
 
+    ref.listen<AppUpdateState>(appUpdateControllerProvider, (previous, next) {
+      final hasAlarm = ref.read(activeAlarmAlertProvider) != null;
+      if (!next.shouldPresentPrompt || hasAlarm || _alarmDialogOpen) {
+        if (!next.shouldPresentPrompt) {
+          _closeActiveUpdateRoute();
+        }
+        return;
+      }
+
+      if (!_updateDialogOpen && mounted) {
+        _scheduleOpenUpdateDialog();
+      }
+    });
+
     return Scaffold(
       backgroundColor: palette.background,
-      body: IndexedStack(
+      body: TerraTabViewport(
         index: _index,
         children: [
-          DashboardScreen(user: widget.user),
-          HistoryScreen(user: widget.user),
-          AiAgentScreen(user: widget.user),
+          DashboardScreen(
+            user: widget.user,
+            onOpenAbout: () => _selectTab(3),
+          ),
+          HistoryScreen(
+            user: widget.user,
+            onOpenAbout: () => _selectTab(3),
+          ),
+          AiAgentScreen(
+            user: widget.user,
+            onOpenAbout: () => _selectTab(3),
+          ),
           AboutScreen(user: widget.user),
         ],
       ),
       bottomNavigationBar: TerraBottomNavigationBar(
         index: _index,
-        onChanged: (index) {
-          if (index != _index) {
-            setState(() => _index = index);
-          }
-        },
+        showAboutBadge: updateState.hasAvailableUpdate,
+        onChanged: _selectTab,
       ),
     );
   }
@@ -173,8 +212,45 @@ class _MainShellState extends ConsumerState<MainShell> {
     }
   }
 
+  void _scheduleOpenUpdateDialog() {
+    if (_updateDialogOpen || _alarmDialogOpen || !mounted) {
+      return;
+    }
+    _updateDialogOpen = true;
+
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            _alarmDialogOpen ||
+            ref.read(activeAlarmAlertProvider) != null ||
+            !ref.read(appUpdateControllerProvider).shouldPresentPrompt) {
+          _updateDialogOpen = false;
+          return;
+        }
+        unawaited(_showUpdateDialog());
+      });
+    } else {
+      unawaited(_showUpdateDialog());
+    }
+  }
+
   void _closeActiveAlarmRoute() {
     final route = _alarmRoute;
+    if (route == null || !mounted || !route.isActive) {
+      return;
+    }
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
+  void _closeActiveUpdateRoute() {
+    final route = _updateRoute;
     if (route == null || !mounted || !route.isActive) {
       return;
     }
@@ -192,7 +268,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       barrierDismissible: false,
       barrierLabel: 'Peringatan status',
       barrierColor: Colors.black.withValues(alpha: 0.72),
-      transitionDuration: const Duration(milliseconds: 280),
+      transitionDuration: TerraMotion.duration(context, TerraMotion.modal),
       pageBuilder: (dialogContext, _, _) => StatusAlarmDialog(
         isOnDashboard: _index == 0,
         onOpenDashboard: () {
@@ -210,7 +286,7 @@ class _MainShellState extends ConsumerState<MainShell> {
             final isReverse =
                 animation.status == AnimationStatus.reverse ||
                 animation.status == AnimationStatus.dismissed;
-            final curve = isReverse ? Curves.easeInCubic : Curves.easeOutCubic;
+            final curve = isReverse ? TerraMotion.curveIn : TerraMotion.curveOut;
             final t = curve.transform(animation.value).clamp(0.0, 1.0);
             final faded = FadeTransition(
               opacity: AlwaysStoppedAnimation<double>(t),
@@ -241,6 +317,48 @@ class _MainShellState extends ConsumerState<MainShell> {
       unawaited(bgGateway.clearLockScreenFlags());
       if (mounted && ref.read(activeAlarmAlertProvider) != null) {
         ref.read(activeAlarmAlertProvider.notifier).dismiss();
+      }
+    }
+  }
+
+  Future<void> _showUpdateDialog() async {
+    final route = RawDialogRoute<void>(
+      barrierDismissible: false,
+      barrierLabel: 'Pembaruan aplikasi',
+      barrierColor: Colors.black.withValues(alpha: 0.64),
+      transitionDuration: TerraMotion.duration(context, TerraMotion.modal),
+      pageBuilder: (dialogContext, _, _) => const AppUpdateDialog(),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (_, builtChild) {
+            final t = TerraMotion.curveOut
+                .transform(animation.value)
+                .clamp(0.0, 1.0);
+            final faded = FadeTransition(
+              opacity: AlwaysStoppedAnimation<double>(t),
+              child: builtChild,
+            );
+            if (reduceMotion) {
+              return faded;
+            }
+            return Transform.scale(
+              scale: 0.98 + 0.02 * t,
+              child: faded,
+            );
+          },
+        );
+      },
+    );
+    _updateRoute = route;
+    try {
+      await Navigator.of(context, rootNavigator: true).push(route);
+    } finally {
+      _updateDialogOpen = false;
+      if (identical(_updateRoute, route)) {
+        _updateRoute = null;
       }
     }
   }

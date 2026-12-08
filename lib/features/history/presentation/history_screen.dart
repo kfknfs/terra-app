@@ -17,9 +17,10 @@ import 'widgets/history_filter_bar.dart';
 /// Layar tab Riwayat yang menampilkan 10 perubahan status terbaru dari
 /// `/history` lengkap dengan filter Semua, Aman, Waspada, dan Bahaya.
 class HistoryScreen extends ConsumerWidget {
-  const HistoryScreen({super.key, required this.user});
+  const HistoryScreen({super.key, required this.user, this.onOpenAbout});
 
   final AppUser user;
+  final VoidCallback? onOpenAbout;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -39,7 +40,11 @@ class HistoryScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            DashboardHeader(user: user, condition: condition),
+            DashboardHeader(
+              user: user,
+              condition: condition,
+              onAvatarTap: onOpenAbout,
+            ),
             const SizedBox(height: 20),
             Text(
               'Riwayat Status',
