@@ -50,6 +50,10 @@ class TerraUserAvatar extends StatelessWidget {
       ),
     );
 
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 256);
+
     final Widget avatarVisual;
     if (user.hasPhotoUrl) {
       avatarVisual = Container(
@@ -65,6 +69,9 @@ class TerraUserAvatar extends StatelessWidget {
             user.photoUrl!.trim(),
             width: size,
             height: size,
+            cacheWidth: cacheSize,
+            cacheHeight: cacheSize,
+            gaplessPlayback: true,
             fit: BoxFit.cover,
             filterQuality: FilterQuality.medium,
             errorBuilder: (_, _, _) => fallback,
@@ -77,13 +84,24 @@ class TerraUserAvatar extends StatelessWidget {
 
     final Widget interactive;
     if (onTap != null) {
+      final minTarget = size < 44 ? 44.0 : size;
       interactive = TerraTapScale(
         child: Material(
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
             customBorder: const CircleBorder(),
-            child: avatarVisual,
+            child: ConstrainedBox(
+              constraints: BoxConstraints(
+                minWidth: minTarget,
+                minHeight: minTarget,
+              ),
+              child: Center(
+                widthFactor: 1,
+                heightFactor: 1,
+                child: avatarVisual,
+              ),
+            ),
           ),
         ),
       );

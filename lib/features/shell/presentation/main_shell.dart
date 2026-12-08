@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/motion/terra_motion.dart';
@@ -164,30 +165,53 @@ class _MainShellState extends ConsumerState<MainShell> {
       }
     });
 
-    return Scaffold(
-      backgroundColor: palette.background,
-      body: TerraTabViewport(
-        index: _index,
-        children: [
-          DashboardScreen(
-            user: widget.user,
-            onOpenAbout: () => _selectTab(3),
+    final isDark = palette.brightness == Brightness.dark;
+    final overlayStyle =
+        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: palette.dashboard.navSurface,
+              systemNavigationBarDividerColor: palette.dashboard.navBorder,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: _index == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _index != 0) {
+            _selectTab(0);
+          }
+        },
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: TerraTabViewport(
+            index: _index,
+            children: [
+              DashboardScreen(
+                user: widget.user,
+                onOpenAbout: () => _selectTab(3),
+              ),
+              HistoryScreen(
+                user: widget.user,
+                onOpenAbout: () => _selectTab(3),
+              ),
+              AiAgentScreen(
+                user: widget.user,
+                onOpenAbout: () => _selectTab(3),
+              ),
+              AboutScreen(user: widget.user),
+            ],
           ),
-          HistoryScreen(
-            user: widget.user,
-            onOpenAbout: () => _selectTab(3),
+          bottomNavigationBar: TerraBottomNavigationBar(
+            index: _index,
+            showAboutBadge: updateState.hasAvailableUpdate,
+            onChanged: _selectTab,
           ),
-          AiAgentScreen(
-            user: widget.user,
-            onOpenAbout: () => _selectTab(3),
-          ),
-          AboutScreen(user: widget.user),
-        ],
-      ),
-      bottomNavigationBar: TerraBottomNavigationBar(
-        index: _index,
-        showAboutBadge: updateState.hasAvailableUpdate,
-        onChanged: _selectTab,
+        ),
       ),
     );
   }
@@ -264,12 +288,12 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   Future<void> _showAlarmDialog() async {
-    final route = RawDialogRoute<void>(
+    final route = TerraMotion.buildModalRoute<void>(
+      context,
       barrierDismissible: false,
       barrierLabel: 'Peringatan status',
-      barrierColor: Colors.black.withValues(alpha: 0.72),
-      transitionDuration: TerraMotion.duration(context, TerraMotion.modal),
-      pageBuilder: (dialogContext, _, _) => StatusAlarmDialog(
+      barrierAlpha: 0.72,
+      builder: (_) => StatusAlarmDialog(
         isOnDashboard: _index == 0,
         onOpenDashboard: () {
           if (mounted && _index != 0) {
@@ -277,32 +301,6 @@ class _MainShellState extends ConsumerState<MainShell> {
           }
         },
       ),
-      transitionBuilder: (dialogContext, animation, _, child) {
-        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
-        return AnimatedBuilder(
-          animation: animation,
-          child: child,
-          builder: (_, builtChild) {
-            final isReverse =
-                animation.status == AnimationStatus.reverse ||
-                animation.status == AnimationStatus.dismissed;
-            final curve = isReverse ? TerraMotion.curveIn : TerraMotion.curveOut;
-            final t = curve.transform(animation.value).clamp(0.0, 1.0);
-            final faded = FadeTransition(
-              opacity: AlwaysStoppedAnimation<double>(t),
-              child: builtChild,
-            );
-            if (reduceMotion) {
-              return faded;
-            }
-            final minScale = isReverse ? 0.99 : 0.98;
-            return Transform.scale(
-              scale: minScale + (1.0 - minScale) * t,
-              child: faded,
-            );
-          },
-        );
-      },
     );
     _alarmRoute = route;
     final bgGateway = ref.read(backgroundMonitorGatewayProvider);
@@ -322,35 +320,12 @@ class _MainShellState extends ConsumerState<MainShell> {
   }
 
   Future<void> _showUpdateDialog() async {
-    final route = RawDialogRoute<void>(
+    final route = TerraMotion.buildModalRoute<void>(
+      context,
       barrierDismissible: false,
       barrierLabel: 'Pembaruan aplikasi',
-      barrierColor: Colors.black.withValues(alpha: 0.64),
-      transitionDuration: TerraMotion.duration(context, TerraMotion.modal),
-      pageBuilder: (dialogContext, _, _) => const AppUpdateDialog(),
-      transitionBuilder: (dialogContext, animation, _, child) {
-        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
-        return AnimatedBuilder(
-          animation: animation,
-          child: child,
-          builder: (_, builtChild) {
-            final t = TerraMotion.curveOut
-                .transform(animation.value)
-                .clamp(0.0, 1.0);
-            final faded = FadeTransition(
-              opacity: AlwaysStoppedAnimation<double>(t),
-              child: builtChild,
-            );
-            if (reduceMotion) {
-              return faded;
-            }
-            return Transform.scale(
-              scale: 0.98 + 0.02 * t,
-              child: faded,
-            );
-          },
-        );
-      },
+      barrierAlpha: 0.64,
+      builder: (_) => const AppUpdateDialog(),
     );
     _updateRoute = route;
     try {

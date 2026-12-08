@@ -239,11 +239,13 @@ class _TiltDialGlyph extends StatelessWidget {
       return SizedBox(
         width: 21,
         height: 21,
-        child: CustomPaint(
-          painter: _TiltDialPainter(
-            angleRad: targetRad,
-            isPitch: isPitch,
-            color: color,
+        child: RepaintBoundary(
+          child: CustomPaint(
+            painter: _TiltDialPainter(
+              angleRad: targetRad,
+              isPitch: isPitch,
+              color: color,
+            ),
           ),
         ),
       );
@@ -257,11 +259,13 @@ class _TiltDialGlyph extends StatelessWidget {
         return SizedBox(
           width: 21,
           height: 21,
-          child: CustomPaint(
-            painter: _TiltDialPainter(
-              angleRad: animatedRad,
-              isPitch: isPitch,
-              color: color,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _TiltDialPainter(
+                angleRad: animatedRad,
+                isPitch: isPitch,
+                color: color,
+              ),
             ),
           ),
         );

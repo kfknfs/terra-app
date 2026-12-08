@@ -36,15 +36,17 @@ class DashboardTrendChart extends StatelessWidget {
         SizedBox(
           height: 178,
           width: double.infinity,
-          child: CustomPaint(
-            painter: _UpperTrendPainter(
-              points: points,
-              windowStart: windowStart,
-              windowEnd: windowEnd,
-              tiltColor: colors.chartTilt,
-              moistureColor: colors.chartMoisture,
-              gridColor: colors.chartGrid,
-              labelStyle: labelStyle,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _UpperTrendPainter(
+                points: points,
+                windowStart: windowStart,
+                windowEnd: windowEnd,
+                tiltColor: colors.chartTilt,
+                moistureColor: colors.chartMoisture,
+                gridColor: colors.chartGrid,
+                labelStyle: labelStyle,
+              ),
             ),
           ),
         ),
@@ -62,14 +64,16 @@ class DashboardTrendChart extends StatelessWidget {
         SizedBox(
           height: 84,
           width: double.infinity,
-          child: CustomPaint(
-            painter: _LowerTrendPainter(
-              points: points,
-              windowStart: windowStart,
-              windowEnd: windowEnd,
-              color: colors.chartVibration,
-              gridColor: colors.chartGrid,
-              labelStyle: labelStyle,
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _LowerTrendPainter(
+                points: points,
+                windowStart: windowStart,
+                windowEnd: windowEnd,
+                color: colors.chartVibration,
+                gridColor: colors.chartGrid,
+                labelStyle: labelStyle,
+              ),
             ),
           ),
         ),

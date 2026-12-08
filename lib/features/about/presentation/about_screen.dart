@@ -23,13 +23,20 @@ import '../domain/app_changelog.dart';
 
 /// Halaman Tentang: identitas aplikasi, profil, pembaruan, changelog, tema,
 /// referensi, tim pengembang, dan tombol keluar.
-class AboutScreen extends ConsumerWidget {
+class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key, required this.user});
 
   final AppUser user;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends ConsumerState<AboutScreen> {
+  bool _isSigningOut = false;
+
+  @override
+  Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final condition = ref.watch(
       dashboardViewModelProvider.select((state) => state.condition),
@@ -47,11 +54,11 @@ class AboutScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            DashboardHeader(user: user, condition: condition),
+            DashboardHeader(user: widget.user, condition: condition),
             const SizedBox(height: 18),
             _BrandCard(palette: palette),
             const SizedBox(height: 12),
-            _ProfileCard(user: user),
+            _ProfileCard(user: widget.user),
             const SizedBox(height: 12),
             _AppearanceCard(themeMode: themeMode),
             const SizedBox(height: 12),
@@ -67,7 +74,10 @@ class AboutScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             const _TeamCard(),
             const SizedBox(height: 14),
-            _SignOutButton(onPressed: () => _signOut(context, ref)),
+            _SignOutButton(
+              isLoading: _isSigningOut,
+              onPressed: _signOut,
+            ),
             const SizedBox(height: 14),
             Text(
               'POLINES · D3 Teknik Informatika · Praktikum IoT Semester 3\n'
@@ -85,17 +95,32 @@ class AboutScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  Future<void> _signOut() async {
+    if (_isSigningOut) {
+      return;
+    }
+    setState(() => _isSigningOut = true);
     try {
       ref.read(aiAgentControllerProvider.notifier).clearConversation();
       await ref.read(backgroundMonitorGatewayProvider).stopMonitoring();
+      await ref.read(aiDraftStorageProvider).clearDraft();
       await ref.read(authRepositoryProvider).signOut();
     } on Object catch (error) {
-      if (!context.mounted) {
+      debugPrint('TERRA: gagal keluar akun: $error');
+      if (!mounted) {
         return;
       }
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal keluar: $error')));
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Gagal keluar dari akun. Coba beberapa saat lagi.'),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _isSigningOut = false);
+      }
     }
   }
 }
@@ -132,9 +157,7 @@ class _BrandCard extends StatelessWidget {
       ),
       child: Column(
         children: [
-          Container(
-            width: 66,
-            height: 66,
+          DecoratedBox(
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(18),
               boxShadow: [
@@ -145,12 +168,19 @@ class _BrandCard extends StatelessWidget {
                 ),
               ],
             ),
-            clipBehavior: Clip.antiAlias,
-            child: Image.asset(
-              'assets/images/terra_logo_badge.png',
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.high,
-              semanticLabel: 'Logo TERRA',
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(18),
+              child: Image.asset(
+                'assets/images/terra_logo_badge.png',
+                width: 66,
+                height: 66,
+                cacheWidth: 192,
+                cacheHeight: 192,
+                gaplessPlayback: true,
+                fit: BoxFit.cover,
+                filterQuality: FilterQuality.high,
+                semanticLabel: 'Logo TERRA',
+              ),
             ),
           ),
           const SizedBox(height: 14),
@@ -370,35 +400,38 @@ class _ThemeOption extends ConsumerWidget {
     final color = selected ? onAccent : palette.textMuted;
 
     return Expanded(
-      child: InkWell(
-        onTap: () => ref.read(themeModeProvider.notifier).setMode(mode),
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? palette.accent : null,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1,
-                    fontWeight: FontWeight.w600,
-                    color: color,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => ref.read(themeModeProvider.notifier).setMode(mode),
+          borderRadius: BorderRadius.circular(10),
+          child: AnimatedContainer(
+            duration: TerraMotion.duration(context, TerraMotion.fast),
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              color: selected ? palette.accent : null,
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 16, color: color),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1,
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+                      color: color,
+                    ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -721,7 +754,7 @@ class _PermissionCheckRow extends StatelessWidget {
             )
           else
             ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 56, minHeight: 36),
+              constraints: const BoxConstraints(minWidth: 64, minHeight: 44),
               child: Material(
                 color: palette.accent.withValues(alpha: 0.12),
                 borderRadius: BorderRadius.circular(10),
@@ -950,10 +983,14 @@ class _AppUpdateCardState extends ConsumerState<_AppUpdateCard>
                     : () {
                         if (hasUpdate) {
                           unawaited(
-                            showDialog<void>(
-                              context: context,
-                              barrierDismissible: !state.isForceUpdate,
-                              builder: (_) => const AppUpdateDialog(),
+                            Navigator.of(context, rootNavigator: true).push(
+                              TerraMotion.buildModalRoute<void>(
+                                context,
+                                barrierDismissible: !state.isForceUpdate,
+                                barrierLabel: 'Pembaruan aplikasi',
+                                barrierAlpha: 0.64,
+                                builder: (_) => const AppUpdateDialog(),
+                              ),
                             ),
                           );
                         } else {
@@ -1027,50 +1064,63 @@ class _ChangelogCardState extends State<_ChangelogCard> {
             color: palette.accent,
           ),
           const SizedBox(height: 12),
-          for (var i = 0; i < visibleReleases.length; i++) ...[
-            if (i > 0) const SizedBox(height: 10),
-            _ChangelogReleaseTile(
-              release: visibleReleases[i],
-              isCurrent: i == 0,
+          AnimatedSize(
+            duration: TerraMotion.duration(context, TerraMotion.medium),
+            curve: TerraMotion.curveOut,
+            alignment: Alignment.topCenter,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < visibleReleases.length; i++) ...[
+                  if (i > 0) const SizedBox(height: 10),
+                  _ChangelogReleaseTile(
+                    release: visibleReleases[i],
+                    isCurrent: i == 0,
+                  ),
+                ],
+              ],
             ),
-          ],
+          ),
           if (terraChangelogReleases.length > 1) ...[
             const SizedBox(height: 8),
-            InkWell(
-              onTap: () => setState(() => _showHistory = !_showHistory),
-              borderRadius: BorderRadius.circular(10),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: colors.surfaceMuted,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: colors.cardBorder),
-                ),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      _showHistory
-                          ? Icons.keyboard_arrow_up_rounded
-                          : Icons.keyboard_arrow_down_rounded,
-                      size: 18,
-                      color: palette.accent,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      _showHistory
-                          ? 'Sembunyikan rilis sebelumnya'
-                          : 'Lihat riwayat rilis sebelumnya',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
+            Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: () => setState(() => _showHistory = !_showHistory),
+                borderRadius: BorderRadius.circular(10),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 11,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceMuted,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: colors.cardBorder),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        _showHistory
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 18,
                         color: palette.accent,
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Text(
+                        _showHistory
+                            ? 'Sembunyikan rilis sebelumnya'
+                            : 'Lihat riwayat rilis sebelumnya',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.accent,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -1360,9 +1410,10 @@ class _MemberRow extends StatelessWidget {
 }
 
 class _SignOutButton extends StatelessWidget {
-  const _SignOutButton({required this.onPressed});
+  const _SignOutButton({required this.onPressed, this.isLoading = false});
 
   final VoidCallback onPressed;
+  final bool isLoading;
 
   @override
   Widget build(BuildContext context) {
@@ -1372,7 +1423,7 @@ class _SignOutButton extends StatelessWidget {
       width: double.infinity,
       height: 48,
       child: OutlinedButton.icon(
-        onPressed: onPressed,
+        onPressed: isLoading ? null : onPressed,
         style: OutlinedButton.styleFrom(
           foregroundColor: palette.danger,
           backgroundColor: palette.danger.withValues(alpha: 0.08),
@@ -1381,7 +1432,16 @@ class _SignOutButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(14),
           ),
         ),
-        icon: const Icon(Icons.logout_rounded, size: 18),
+        icon: isLoading
+            ? SizedBox(
+                width: 16,
+                height: 16,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: palette.danger,
+                ),
+              )
+            : const Icon(Icons.logout_rounded, size: 18),
         label: const Text(
           'Keluar',
           style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),

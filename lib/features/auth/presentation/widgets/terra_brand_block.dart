@@ -19,11 +19,21 @@ class TerraBrandBlock extends StatelessWidget {
       children: [
         SizedBox.square(
           dimension: 100 * scale,
-          child: Image.asset(
-            'assets/images/Logo.png',
-            fit: BoxFit.contain,
-            filterQuality: FilterQuality.high,
-            semanticLabel: 'Logo TERRA',
+          child: Builder(
+            builder: (context) {
+              final cache = (100 * scale * MediaQuery.devicePixelRatioOf(context))
+                  .round()
+                  .clamp(128, 512);
+              return Image.asset(
+                'assets/images/Logo.png',
+                fit: BoxFit.contain,
+                cacheWidth: cache,
+                cacheHeight: cache,
+                gaplessPlayback: true,
+                filterQuality: FilterQuality.high,
+                semanticLabel: 'Logo TERRA',
+              );
+            },
           ),
         ),
         Text(

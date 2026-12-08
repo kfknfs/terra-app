@@ -17,6 +17,52 @@ abstract final class TerraMotion {
   static Duration duration(BuildContext context, Duration base) {
     return MediaQuery.disableAnimationsOf(context) ? Duration.zero : base;
   }
+
+  /// Membangun rute dialog standar TERRA dengan backdrop sinkron dan bypass GPU
+  /// saat animasi selesai atau saat `disableAnimationsOf` aktif.
+  static RawDialogRoute<T> buildModalRoute<T>(
+    BuildContext context, {
+    required WidgetBuilder builder,
+    required String barrierLabel,
+    bool barrierDismissible = true,
+    double barrierAlpha = 0.68,
+  }) {
+    return RawDialogRoute<T>(
+      barrierDismissible: barrierDismissible,
+      barrierLabel: barrierLabel,
+      barrierColor: Colors.black.withValues(alpha: barrierAlpha),
+      transitionDuration: duration(context, modal),
+      pageBuilder: (dialogContext, _, _) => builder(dialogContext),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
+        return AnimatedBuilder(
+          animation: animation,
+          child: child,
+          builder: (_, builtChild) {
+            final isReverse =
+                animation.status == AnimationStatus.reverse ||
+                animation.status == AnimationStatus.dismissed;
+            final curve = isReverse ? curveIn : curveOut;
+            final t = curve.transform(animation.value).clamp(0.0, 1.0);
+            final settled = t >= 0.999;
+            final faded = FadeTransition(
+              opacity: settled
+                  ? kAlwaysCompleteAnimation
+                  : AlwaysStoppedAnimation<double>(t),
+              child: builtChild,
+            );
+            final minScale = isReverse ? 0.97 : 0.94;
+            return Transform.scale(
+              scale: (settled || reduceMotion)
+                  ? 1.0
+                  : minScale + (1.0 - minScale) * t,
+              child: faded,
+            );
+          },
+        );
+      },
+    );
+  }
 }
 
 /// Skala tekan taktil ringan (`0.96` selama `150 ms`) untuk kontrol interaktif.
@@ -80,21 +126,21 @@ class TerraFadeSlideIn extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    if (!animate || reduceMotion) {
-      return child;
-    }
+    final skip = !animate || MediaQuery.disableAnimationsOf(context);
 
     return TweenAnimationBuilder<double>(
-      tween: Tween<double>(begin: 0, end: 1),
-      duration: duration,
+      tween: Tween<double>(begin: skip ? 1 : 0, end: 1),
+      duration: skip ? Duration.zero : duration,
       curve: TerraMotion.curveOut,
       child: child,
       builder: (_, t, builtChild) {
-        return Opacity(
-          opacity: t.clamp(0.0, 1.0),
+        final clamped = t >= 0.999 ? 1.0 : t.clamp(0.0, 1.0);
+        return FadeTransition(
+          opacity: clamped >= 1.0
+              ? kAlwaysCompleteAnimation
+              : AlwaysStoppedAnimation<double>(clamped),
           child: Transform.translate(
-            offset: Offset(0, (1.0 - t) * offsetY),
+            offset: Offset(0, (1.0 - clamped) * offsetY),
             child: builtChild,
           ),
         );
@@ -153,30 +199,31 @@ class _TerraTabViewportState extends State<TerraTabViewport>
 
   @override
   Widget build(BuildContext context) {
-    final reduceMotion = MediaQuery.disableAnimationsOf(context);
     final stack = IndexedStack(
       index: widget.index,
-      children: widget.children,
+      children: [
+        for (var i = 0; i < widget.children.length; i++)
+          TickerMode(
+            enabled: i == widget.index,
+            child: RepaintBoundary(child: widget.children[i]),
+          ),
+      ],
     );
-
-    if (reduceMotion) {
-      return stack;
-    }
 
     return AnimatedBuilder(
       animation: _controller,
       child: stack,
-      builder: (_, builtChild) {
-        if (_controller.value >= 1.0) {
-          return builtChild!;
-        }
-        final t = TerraMotion.curveOut.transform(
-          _controller.value.clamp(0.0, 1.0),
-        );
-        return Opacity(
-          opacity: 0.84 + 0.16 * t,
+      builder: (buildContext, builtChild) {
+        final raw = MediaQuery.disableAnimationsOf(buildContext)
+            ? 1.0
+            : _controller.value.clamp(0.0, 1.0);
+        final t = raw >= 0.999 ? 1.0 : TerraMotion.curveOut.transform(raw);
+        return FadeTransition(
+          opacity: t >= 1.0
+              ? kAlwaysCompleteAnimation
+              : AlwaysStoppedAnimation<double>(0.84 + 0.16 * t),
           child: Transform.translate(
-            offset: Offset(0, (1.0 - t) * 6.0),
+            offset: t >= 1.0 ? Offset.zero : Offset(0, (1.0 - t) * 6.0),
             child: builtChild,
           ),
         );

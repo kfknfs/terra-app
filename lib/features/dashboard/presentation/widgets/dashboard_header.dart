@@ -26,12 +26,14 @@ class DashboardHeader extends StatelessWidget {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
 
+    final logoCache = (36 * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 192);
+
     return Row(
       crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        Container(
-          width: 36,
-          height: 36,
+        DecoratedBox(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(11),
             boxShadow: palette.brightness == Brightness.dark
@@ -44,14 +46,19 @@ class DashboardHeader extends StatelessWidget {
                     ),
                   ],
           ),
-          clipBehavior: Clip.antiAlias,
-          child: Image.asset(
-            'assets/images/terra_logo_badge.png',
-            width: 36,
-            height: 36,
-            fit: BoxFit.cover,
-            filterQuality: FilterQuality.high,
-            semanticLabel: 'Logo TERRA',
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(11),
+            child: Image.asset(
+              'assets/images/terra_logo_badge.png',
+              width: 36,
+              height: 36,
+              cacheWidth: logoCache,
+              cacheHeight: logoCache,
+              gaplessPlayback: true,
+              fit: BoxFit.cover,
+              filterQuality: FilterQuality.high,
+              semanticLabel: 'Logo TERRA',
+            ),
           ),
         ),
         const SizedBox(width: 10),
@@ -88,7 +95,7 @@ class DashboardHeader extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         _ConditionPill(condition: condition),
-        const SizedBox(width: 8),
+        SizedBox(width: onAvatarTap != null ? 4 : 8),
         TerraUserAvatar(user: user, size: 36, onTap: onAvatarTap),
       ],
     );

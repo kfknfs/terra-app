@@ -93,32 +93,66 @@ final backgroundMonitorStatusProvider =
 class BackgroundMonitorStatusController
     extends Notifier<BackgroundMonitorStatus> {
   bool _disposed = false;
+  bool _isToggling = false;
+  bool? _queuedEnabled;
+  int _seq = 0;
 
   @override
   BackgroundMonitorStatus build() {
     _disposed = false;
+    _isToggling = false;
+    _queuedEnabled = null;
+    _seq = 0;
     ref.onDispose(() => _disposed = true);
     return ref.read(backgroundMonitorGatewayProvider).initialStatus;
   }
 
   Future<void> refresh() async {
+    if (_isToggling || _queuedEnabled != null) {
+      return;
+    }
+    final seqAtStart = _seq;
     final gateway = ref.read(backgroundMonitorGatewayProvider);
     final next = await gateway.getStatus();
-    if (!_disposed) {
-      state = next;
+    if (_disposed ||
+        _isToggling ||
+        _queuedEnabled != null ||
+        seqAtStart != _seq) {
+      return;
     }
+    state = next;
   }
 
+  /// Menyerikan toggle cepat secara berurutan agar hasil polling lama tidak
+  /// menimpa pilihan terbaru pengguna (anti snap-back).
   Future<void> setEnabled(bool enabled) async {
-    final gateway = ref.read(backgroundMonitorGatewayProvider);
-    if (enabled) {
-      await gateway.startMonitoring(enable: true);
-    } else {
-      await gateway.stopMonitoring(persistDisable: true);
+    _seq++;
+    _queuedEnabled = enabled;
+    state = state.copyWith(monitorEnabled: enabled);
+    if (_isToggling) {
+      return;
     }
-    final next = await gateway.getStatus();
-    if (!_disposed) {
-      state = next;
+    _isToggling = true;
+    try {
+      final gateway = ref.read(backgroundMonitorGatewayProvider);
+      while (_queuedEnabled != null && !_disposed) {
+        final target = _queuedEnabled!;
+        _queuedEnabled = null;
+        if (target) {
+          await gateway.startMonitoring(enable: true);
+        } else {
+          await gateway.stopMonitoring(persistDisable: true);
+        }
+        if (_disposed) {
+          break;
+        }
+        final actual = await gateway.getStatus();
+        if (!_disposed && _queuedEnabled == null) {
+          state = actual;
+        }
+      }
+    } finally {
+      _isToggling = false;
     }
   }
 }
