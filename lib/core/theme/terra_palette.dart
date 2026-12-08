@@ -66,7 +66,7 @@ class TerraPalette {
     line: Color(0xFFE2E8F0),
     textPrimary: Color(0xFF0F172A),
     textSecondary: Color(0xFF334155),
-    textMuted: Color(0xFF64748B),
+    textMuted: Color(0xFF475569),
     accent: Color(0xFF2563EB),
     safe: Color(0xFF059669),
     safeText: Color(0xFF047857),
@@ -232,7 +232,7 @@ class TerraDashboardColors {
     dashedBorder: Color(0xFF475569),
     heroShadow: Color(0x33060C1C),
     divider: Color(0xFF222E4D),
-    retryButton: Color(0xFF3B82F6),
+    retryButton: Color(0xFF2563EB),
     retryButtonText: Color(0xFFFFFFFF),
     onStatus: Color(0xFFF1F5F9),
   );

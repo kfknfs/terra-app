@@ -14,6 +14,12 @@ class StatusAlertNotification {
     required this.title,
     required this.body,
     required this.payload,
+    this.effectiveTiltText = '-',
+    this.moistureText = '-',
+    this.vibrationText = '-',
+    this.ledLabel,
+    this.buzzerLabel,
+    this.triggeredAt,
   });
 
   static const int waspadaNotificationId = 1001;
@@ -25,6 +31,12 @@ class StatusAlertNotification {
   final String title;
   final String body;
   final String payload;
+  final String effectiveTiltText;
+  final String moistureText;
+  final String vibrationText;
+  final String? ledLabel;
+  final String? buzzerLabel;
+  final DateTime? triggeredAt;
 }
 
 /// Melacak transisi status live untuk memicu peringatan lokal WASPADA / BAHAYA.
@@ -64,8 +76,10 @@ class StatusAlertTracker {
       return null;
     }
 
-    final tilt = formatAngle(state.telemetry?.effectiveTilt);
-    final moisture = formatPercent(state.telemetry?.moisture);
+    final telemetry = state.telemetry;
+    final tilt = formatAngle(telemetry?.effectiveTilt);
+    final moisture = formatPercent(telemetry?.moisture);
+    final vibration = formatGram(telemetry?.vibrationGrams);
 
     if (current == TerraStatus.bahaya) {
       return StatusAlertNotification(
@@ -78,6 +92,12 @@ class StatusAlertTracker {
             '(kemiringan $tilt, kelembapan $moisture). '
             'Segera jauhi area lereng!',
         payload: 'status:BAHAYA',
+        effectiveTiltText: tilt,
+        moistureText: moisture,
+        vibrationText: vibration,
+        ledLabel: telemetry?.ledLabel,
+        buzzerLabel: telemetry?.buzzerLabel,
+        triggeredAt: state.serverNow,
       );
     }
 
@@ -91,6 +111,12 @@ class StatusAlertTracker {
           '(kemiringan $tilt, kelembapan $moisture). '
           'Pantau lereng dan siap evakuasi.',
       payload: 'status:WASPADA',
+      effectiveTiltText: tilt,
+      moistureText: moisture,
+      vibrationText: vibration,
+      ledLabel: telemetry?.ledLabel,
+      buzzerLabel: telemetry?.buzzerLabel,
+      triggeredAt: state.serverNow,
     );
   }
 

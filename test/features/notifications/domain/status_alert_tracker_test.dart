@@ -72,6 +72,12 @@ void main() {
     expect(alert.body, contains('21,7°'));
     expect(alert.body, contains('62,5%'));
     expect(alert.payload, 'status:WASPADA');
+    expect(alert.effectiveTiltText, '21,7°');
+    expect(alert.moistureText, '62,5%');
+    expect(alert.vibrationText, '0,18 g');
+    expect(alert.ledLabel, 'LED Kuning');
+    expect(alert.buzzerLabel, 'Buzzer: Beep 1x/detik');
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('pembacaan WASPADA berulang tidak menduplikasi notifikasi', () {
@@ -98,6 +104,12 @@ void main() {
     expect(alert.body, contains('34,8°'));
     expect(alert.body, contains('83,1%'));
     expect(alert.payload, 'status:BAHAYA');
+    expect(alert.effectiveTiltText, '34,8°');
+    expect(alert.moistureText, '83,1%');
+    expect(alert.vibrationText, '0,46 g');
+    expect(alert.ledLabel, 'LED Merah');
+    expect(alert.buzzerLabel, 'Buzzer: Kontinu');
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('perubahan BAHAYA ke AMAN tidak memicu notifikasi, lalu AMAN ke WASPADA memicu lagi', () {
@@ -176,6 +188,12 @@ void main() {
     expect(alert, isNotNull);
     expect(alert!.body, contains('kemiringan -'));
     expect(alert.body, contains('kelembapan -'));
+    expect(alert.effectiveTiltText, '-');
+    expect(alert.moistureText, '-');
+    expect(alert.vibrationText, '-');
+    expect(alert.ledLabel, isNull);
+    expect(alert.buzzerLabel, isNull);
+    expect(alert.triggeredAt, dashboardTestNow);
   });
 
   test('reset mengosongkan status terakhir sehingga pembacaan berikutnya diperlakukan sebagai awal', () {

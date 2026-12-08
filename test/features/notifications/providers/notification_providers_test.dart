@@ -209,4 +209,85 @@ void main() {
     expect(gateway.alerts.single.previousStatus, TerraStatus.aman);
     expect(gateway.alerts.single.currentStatus, TerraStatus.bahaya);
   });
+
+  test('activeAlarmAlertProvider melacak peringatan aktif dan bersih saat dismiss', () async {
+    final now = dashboardTestNow;
+    final repository = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final gateway = FakeLocalNotificationGateway();
+
+    final container = ProviderContainer(
+      overrides: [
+        dashboardRepositoryProvider.overrideWithValue(repository),
+        clockProvider.overrideWithValue(() => now),
+        localNotificationGatewayProvider.overrideWithValue(gateway),
+      ],
+    );
+    addTearDown(() {
+      container.dispose();
+      repository.dispose();
+    });
+
+    final coordinatorSub = container.listen(
+      statusAlertCoordinatorProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    final alarmSub = container.listen(
+      activeAlarmAlertProvider,
+      (_, _) {},
+      fireImmediately: true,
+    );
+    addTearDown(() {
+      alarmSub.close();
+      coordinatorSub.close();
+    });
+
+    await _flush();
+    expect(container.read(activeAlarmAlertProvider), isNull);
+
+    repository.emitTelemetry(telemetryFor(TerraStatus.waspada, at: now));
+    await _flush();
+    expect(
+      container.read(activeAlarmAlertProvider)?.currentStatus,
+      TerraStatus.waspada,
+    );
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.waspada,
+        at: now.add(const Duration(seconds: 1)),
+      ),
+    );
+    await _flush();
+    expect(
+      container.read(activeAlarmAlertProvider)?.currentStatus,
+      TerraStatus.waspada,
+    );
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.bahaya,
+        at: now.add(const Duration(seconds: 2)),
+      ),
+    );
+    await _flush();
+    expect(
+      container.read(activeAlarmAlertProvider)?.currentStatus,
+      TerraStatus.bahaya,
+    );
+
+    container.read(activeAlarmAlertProvider.notifier).dismiss();
+    expect(container.read(activeAlarmAlertProvider), isNull);
+
+    repository.emitTelemetry(
+      telemetryFor(
+        TerraStatus.aman,
+        at: now.add(const Duration(seconds: 3)),
+      ),
+    );
+    await _flush();
+    expect(container.read(activeAlarmAlertProvider), isNull);
+  });
 }

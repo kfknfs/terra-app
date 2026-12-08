@@ -23,6 +23,7 @@ import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
+import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
@@ -225,6 +226,7 @@ Widget _shellPreviewApp({
   MockHistoryRepository? historyRepository,
   ThemeModeStorage? themeModeStorage,
   StatusAlertNotification? notificationOverlay,
+  StatusAlertNotification? popupAlarmOverlay,
 }) {
   return ProviderScope(
     overrides: [
@@ -251,6 +253,13 @@ Widget _shellPreviewApp({
               onChanged: (_) {},
             ),
           );
+          if (popupAlarmOverlay != null) {
+            return _withPopupAlarmOverlay(
+              scaffold,
+              popupAlarmOverlay,
+              isOnDashboard: navIndex == 0,
+            );
+          }
           if (notificationOverlay == null) {
             return scaffold;
           }
@@ -282,6 +291,29 @@ StatusAlertNotification _buildNotificationAlert(
 
   tracker.evaluate(liveFor(from));
   return tracker.evaluate(liveFor(to))!;
+}
+
+Widget _withPopupAlarmOverlay(
+  Widget screen,
+  StatusAlertNotification alert, {
+  required bool isOnDashboard,
+}) {
+  return Stack(
+    children: [
+      screen,
+      Positioned.fill(
+        child: IgnorePointer(
+          child: ColoredBox(color: Colors.black.withValues(alpha: 0.72)),
+        ),
+      ),
+      Center(
+        child: StatusAlarmDialog(
+          alertOverride: alert,
+          isOnDashboard: isOnDashboard,
+        ),
+      ),
+    ],
+  );
 }
 
 Widget _withNotificationOverlay(Widget screen, StatusAlertNotification alert) {
@@ -896,6 +928,113 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/notif_riwayat_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm WASPADA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.aman,
+          TerraStatus.waspada,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_waspada_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm BAHAYA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm BAHAYA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/popup_alarm_bahaya_light.png'),
+    );
+  });
+
+  testWidgets('render preview Pop-Up Alarm Lintas Tab Riwayat (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+    final histRepo = MockHistoryRepository(anchor: _previewNow);
+    addTearDown(histRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 1,
+        body: const HistoryScreen(user: user),
+        dashboardRepository: dashRepo,
+        historyRepository: histRepo,
+        popupAlarmOverlay: _buildNotificationAlert(
+          TerraStatus.waspada,
+          TerraStatus.bahaya,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile(
+        '../build/ui_previews/popup_alarm_riwayat_bahaya_dark.png',
+      ),
     );
   });
 }
