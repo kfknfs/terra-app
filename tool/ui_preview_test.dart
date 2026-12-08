@@ -28,6 +28,7 @@ import 'package:terra/features/notifications/domain/background_monitor_gateway.d
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
@@ -267,6 +268,9 @@ Widget _shellPreviewApp({
         ),
       alarmSoundGatewayProvider.overrideWithValue(
         const NoopAlarmSoundGateway(),
+      ),
+      warningSoundStorageProvider.overrideWithValue(
+        InMemoryWarningSoundStorage(),
       ),
     ],
     child: MaterialApp(

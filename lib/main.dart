@@ -11,16 +11,19 @@ import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
 import 'features/notifications/providers/notification_providers.dart';
+import 'features/notifications/providers/warning_sound_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   Object? startupError;
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
+  WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
 
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
+    warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
   } on Object catch (error) {
     debugPrint('TERRA: gagal memuat pilihan tema tersimpan: $error');
   }
@@ -73,6 +76,7 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
+        warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,
