@@ -1109,14 +1109,18 @@ class _ChangelogCardState extends State<_ChangelogCard> {
                         color: palette.accent,
                       ),
                       const SizedBox(width: 6),
-                      Text(
-                        _showHistory
-                            ? 'Sembunyikan rilis sebelumnya'
-                            : 'Lihat riwayat rilis sebelumnya',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.accent,
+                      Flexible(
+                        child: Text(
+                          _showHistory
+                              ? 'Sembunyikan rilis sebelumnya'
+                              : 'Lihat riwayat rilis sebelumnya',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.accent,
+                          ),
                         ),
                       ),
                     ],
