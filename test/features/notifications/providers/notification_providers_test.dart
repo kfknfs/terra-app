@@ -9,8 +9,10 @@ import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/local_notification_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
+import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/shell/presentation/main_shell.dart';
 
@@ -68,6 +70,99 @@ class FakeLocalNotificationGateway implements LocalNotificationGateway {
     }
     alerts.add(alert);
   }
+}
+
+class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
+  FakeBackgroundMonitorGateway({
+    this.initialStatus = const BackgroundMonitorStatus(
+      isSupported: true,
+      isRunning: false,
+      monitorEnabled: true,
+      notificationsEnabled: true,
+      overlayEnabled: true,
+      fullScreenIntentEnabled: true,
+      ignoringBatteryOptimizations: true,
+      androidSdkInt: 34,
+    ),
+    this.pendingEmergencyAlarm,
+  });
+
+  @override
+  final BackgroundMonitorStatus initialStatus;
+
+  final Map<String, Object?>? pendingEmergencyAlarm;
+  final StreamController<Map<String, Object?>> _alarmController =
+      StreamController<Map<String, Object?>>.broadcast();
+
+  bool _pendingConsumed = false;
+  int startCount = 0;
+  int stopCount = 0;
+  int clearLockScreenFlagsCount = 0;
+  late BackgroundMonitorStatus _currentStatus = initialStatus;
+
+  @override
+  bool get isMonitoringActiveSync => _currentStatus.isRunning;
+
+  @override
+  Stream<Map<String, Object?>> get onEmergencyAlarm => _alarmController.stream;
+
+  void emitEmergencyAlarm(Map<String, Object?> payload) {
+    if (!_alarmController.isClosed) {
+      _alarmController.add(payload);
+    }
+  }
+
+  void dispose() {
+    unawaited(_alarmController.close());
+  }
+
+  @override
+  Future<bool> startMonitoring({bool? enable}) async {
+    startCount++;
+    _currentStatus = _currentStatus.copyWith(
+      isRunning: true,
+      monitorEnabled: enable ?? _currentStatus.monitorEnabled,
+    );
+    return true;
+  }
+
+  @override
+  Future<void> stopMonitoring({bool persistDisable = false}) async {
+    stopCount++;
+    _currentStatus = _currentStatus.copyWith(
+      isRunning: false,
+      monitorEnabled: persistDisable ? false : _currentStatus.monitorEnabled,
+    );
+  }
+
+  @override
+  Future<BackgroundMonitorStatus> getStatus() async => _currentStatus;
+
+  @override
+  Future<Map<String, Object?>?> consumePendingEmergencyAlarm() async {
+    if (_pendingConsumed) {
+      return null;
+    }
+    _pendingConsumed = true;
+    return pendingEmergencyAlarm;
+  }
+
+  @override
+  Future<void> clearLockScreenFlags() async {
+    clearLockScreenFlagsCount++;
+  }
+
+  @override
+  Future<void> openOverlaySettings() async {}
+
+  @override
+  Future<void> openFullScreenIntentSettings() async {}
+
+  @override
+  Future<void> openBatteryOptimizationSettings() async {}
+
+  @override
+  Future<void> openNotificationSettings() async {}
 }
 
 Future<void> _flush() async {
@@ -466,5 +561,64 @@ void main() {
     );
     await _flush();
     expect(container.read(activeAlarmAlertProvider), isNull);
+  });
+
+  testWidgets('MainShell membuka dialog BAHAYA dari alarm latar native dan membersihkan flag saat ditutup', (tester) async {
+    final now = dashboardTestNow;
+    final dashboardRepo = FakeDashboardRepository();
+    final historyRepo = FakeHistoryRepository(initialEntries: const []);
+    final gateway = FakeLocalNotificationGateway();
+    final bgGateway = FakeBackgroundMonitorGateway(
+      pendingEmergencyAlarm: <String, Object?>{
+        'status': 'BAHAYA',
+        'previous_status': 'AMAN',
+        'roll': 15.8,
+        'pitch': -3.4,
+        'moisture': 84.0,
+        'vibration_delta': 0.42,
+        'led_red': 1,
+        'buzzer_active': 1,
+        'triggered_at_ms': now.millisecondsSinceEpoch,
+      },
+    );
+
+    addTearDown(() {
+      dashboardRepo.dispose();
+      historyRepo.dispose();
+      gateway.dispose();
+      bgGateway.dispose();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardRepositoryProvider.overrideWithValue(dashboardRepo),
+          historyRepositoryProvider.overrideWithValue(historyRepo),
+          clockProvider.overrideWithValue(() => now),
+          localNotificationGatewayProvider.overrideWithValue(gateway),
+          backgroundMonitorGatewayProvider.overrideWithValue(bgGateway),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const MainShell(user: MockAuthRepository.mockUser),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(bgGateway.startCount, 1);
+    expect(find.byType(StatusAlarmDialog), findsOneWidget);
+    expect(find.text('Status BAHAYA'), findsOneWidget);
+    expect(find.text('15,8°'), findsOneWidget);
+
+    await tester.tap(find.text('Saya Mengerti'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    expect(find.byType(StatusAlarmDialog), findsNothing);
+    expect(bgGateway.clearLockScreenFlagsCount, 1);
   });
 }

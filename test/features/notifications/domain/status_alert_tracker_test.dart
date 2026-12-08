@@ -248,4 +248,47 @@ void main() {
     expect(liveAfterStale.popupAlert!.ledState, TerraLed.merah);
     expect(liveAfterStale.popupAlert!.buzzerActive, isTrue);
   });
+
+  test('fromNativeEmergencyPayload mem-parsing payload BAHAYA/WASPADA dan menolak AMAN/FAULT', () {
+    final bahaya = StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{
+      'status': 'BAHAYA',
+      'previous_status': 'WASPADA',
+      'roll': 16.4,
+      'pitch': -5.2,
+      'moisture': 78.5,
+      'vibration_delta': 0.35,
+      'led_red': 1,
+      'buzzer_active': 1,
+      'triggered_at_ms': dashboardTestNow.millisecondsSinceEpoch,
+    });
+    expect(bahaya, isNotNull);
+    expect(bahaya!.currentStatus, TerraStatus.bahaya);
+    expect(bahaya.previousStatus, TerraStatus.waspada);
+    expect(bahaya.effectiveTiltText, '16,4°');
+    expect(bahaya.moistureText, '78,5%');
+    expect(bahaya.vibrationText, '0,35 g');
+    expect(bahaya.ledState, TerraLed.merah);
+    expect(bahaya.buzzerActive, isTrue);
+
+    final minimalWaspada = StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{
+      'status': 'waspada',
+    });
+    expect(minimalWaspada, isNotNull);
+    expect(minimalWaspada!.currentStatus, TerraStatus.waspada);
+    expect(minimalWaspada.effectiveTiltText, '-');
+    expect(minimalWaspada.moistureText, '-');
+
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{'status': 'AMAN'}),
+      isNull,
+    );
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{'status': 'FAULT'}),
+      isNull,
+    );
+    expect(
+      StatusAlertNotification.fromNativeEmergencyPayload(<Object?, Object?>{}),
+      isNull,
+    );
+  });
 }

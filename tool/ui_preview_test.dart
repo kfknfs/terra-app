@@ -23,8 +23,10 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
+import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
@@ -246,6 +248,7 @@ Widget _shellPreviewApp({
   ThemeModeStorage? themeModeStorage,
   StatusAlertNotification? notificationOverlay,
   StatusAlertNotification? popupAlarmOverlay,
+  BackgroundMonitorGateway? backgroundMonitorGateway,
 }) {
   return ProviderScope(
     overrides: [
@@ -257,6 +260,10 @@ Widget _shellPreviewApp({
         historyRepositoryProvider.overrideWithValue(historyRepository),
       if (themeModeStorage != null)
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
+      if (backgroundMonitorGateway != null)
+        backgroundMonitorGatewayProvider.overrideWithValue(
+          backgroundMonitorGateway,
+        ),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -815,6 +822,88 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang Background Monitor (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 2,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.dark),
+        backgroundMonitorGateway: const NoopBackgroundMonitorGateway(
+          initialStatus: BackgroundMonitorStatus(
+            isSupported: true,
+            isRunning: true,
+            monitorEnabled: true,
+            notificationsEnabled: true,
+            overlayEnabled: false,
+            fullScreenIntentEnabled: false,
+            ignoringBatteryOptimizations: true,
+            androidSdkInt: 34,
+          ),
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang Background Monitor (Terang)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 2,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.light),
+        backgroundMonitorGateway: const NoopBackgroundMonitorGateway(
+          initialStatus: BackgroundMonitorStatus(
+            isSupported: true,
+            isRunning: true,
+            monitorEnabled: true,
+            notificationsEnabled: true,
+            overlayEnabled: true,
+            fullScreenIntentEnabled: true,
+            ignoringBatteryOptimizations: false,
+            androidSdkInt: 34,
+          ),
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -450));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_light.png'),
     );
   });
 

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../dashboard/domain/dashboard_view_state.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../domain/background_monitor_gateway.dart';
 import '../domain/local_notification_gateway.dart';
 import '../domain/status_alert_tracker.dart';
 
@@ -30,6 +31,29 @@ class ActiveAlarmAlertNotifier extends Notifier<StatusAlertNotification?> {
   StatusAlertNotification? build() => null;
 
   void show(StatusAlertNotification alert) {
+    final current = state;
+    if (current != null &&
+        current.currentStatus == alert.currentStatus &&
+        alert.previousStatus == null &&
+        current.previousStatus != null) {
+      state = StatusAlertNotification(
+        id: alert.id,
+        previousStatus: current.previousStatus,
+        currentStatus: alert.currentStatus,
+        title: alert.title,
+        body: alert.body,
+        payload: alert.payload,
+        effectiveTiltText: alert.effectiveTiltText,
+        moistureText: alert.moistureText,
+        vibrationText: alert.vibrationText,
+        ledLabel: alert.ledLabel,
+        ledState: alert.ledState,
+        buzzerLabel: alert.buzzerLabel,
+        buzzerActive: alert.buzzerActive,
+        triggeredAt: alert.triggeredAt ?? current.triggeredAt,
+      );
+      return;
+    }
     state = alert;
   }
 
@@ -53,6 +77,51 @@ class ActiveAlarmAlertNotifier extends Notifier<StatusAlertNotification?> {
 final localNotificationGatewayProvider = Provider<LocalNotificationGateway>(
   (ref) => const NoopLocalNotificationGateway(),
 );
+
+/// Gateway pemantauan latar native Android. Di-override pada `main.dart`.
+final backgroundMonitorGatewayProvider = Provider<BackgroundMonitorGateway>(
+  (ref) => const NoopBackgroundMonitorGateway(),
+);
+
+/// Status layanan latar & izin Android untuk ditampilkan di halaman Tentang.
+final backgroundMonitorStatusProvider =
+    NotifierProvider<
+      BackgroundMonitorStatusController,
+      BackgroundMonitorStatus
+    >(BackgroundMonitorStatusController.new);
+
+class BackgroundMonitorStatusController
+    extends Notifier<BackgroundMonitorStatus> {
+  bool _disposed = false;
+
+  @override
+  BackgroundMonitorStatus build() {
+    _disposed = false;
+    ref.onDispose(() => _disposed = true);
+    return ref.read(backgroundMonitorGatewayProvider).initialStatus;
+  }
+
+  Future<void> refresh() async {
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+    final next = await gateway.getStatus();
+    if (!_disposed) {
+      state = next;
+    }
+  }
+
+  Future<void> setEnabled(bool enabled) async {
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+    if (enabled) {
+      await gateway.startMonitoring(enable: true);
+    } else {
+      await gateway.stopMonitoring(persistDisable: true);
+    }
+    final next = await gateway.getStatus();
+    if (!_disposed) {
+      state = next;
+    }
+  }
+}
 
 /// Mengamati perubahan status Dashboard dan memicu notifikasi lokal serta
 /// pop-up alarm ketika status berubah menjadi WASPADA atau BAHAYA.

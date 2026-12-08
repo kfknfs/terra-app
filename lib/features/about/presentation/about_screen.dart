@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -10,6 +12,8 @@ import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/presentation/widgets/dashboard_card.dart';
 import '../../dashboard/presentation/widgets/dashboard_header.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../../notifications/domain/background_monitor_gateway.dart';
+import '../../notifications/providers/notification_providers.dart';
 
 /// Halaman Tentang: identitas aplikasi, profil, pemilih tema, referensi,
 /// tim pengembang, dan tombol keluar.
@@ -25,6 +29,7 @@ class AboutScreen extends ConsumerWidget {
       dashboardViewModelProvider.select((state) => state.condition),
     );
     final themeMode = ref.watch(themeModeProvider);
+    final monitorStatus = ref.watch(backgroundMonitorStatusProvider);
 
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -43,6 +48,10 @@ class AboutScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             _AppearanceCard(themeMode: themeMode),
             const SizedBox(height: 12),
+            if (monitorStatus.isSupported) ...[
+              _BackgroundAlertCard(status: monitorStatus),
+              const SizedBox(height: 12),
+            ],
             const _ReferenceCard(),
             const SizedBox(height: 12),
             const _TeamCard(),
@@ -67,6 +76,7 @@ class AboutScreen extends ConsumerWidget {
 
   Future<void> _signOut(BuildContext context, WidgetRef ref) async {
     try {
+      await ref.read(backgroundMonitorGatewayProvider).stopMonitoring();
       await ref.read(authRepositoryProvider).signOut();
     } on Object catch (error) {
       if (!context.mounted) {
@@ -397,6 +407,359 @@ class _ThemeOption extends ConsumerWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+class _BackgroundAlertCard extends ConsumerStatefulWidget {
+  const _BackgroundAlertCard({required this.status});
+
+  final BackgroundMonitorStatus status;
+
+  @override
+  ConsumerState<_BackgroundAlertCard> createState() =>
+      _BackgroundAlertCardState();
+}
+
+class _BackgroundAlertCardState extends ConsumerState<_BackgroundAlertCard>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(ref.read(backgroundMonitorStatusProvider.notifier).refresh());
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(ref.read(backgroundMonitorStatusProvider.notifier).refresh());
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final status = widget.status;
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+
+    final (String pillLabel, Color pillColor, Color pillSurface) =
+        !status.monitorEnabled
+        ? ('Nonaktif', palette.textMuted, colors.surfaceMuted)
+        : status.hasAllRecommendedPermissions
+        ? ('Aktif', palette.safeText, colors.safeSoft)
+        : ('Perlu Izin', palette.warningText, colors.warningSoft);
+
+    final permissionItems = <({
+      String title,
+      String subtitle,
+      bool granted,
+      Future<void> Function() onConfigure,
+    })>[
+      (
+        title: 'Notifikasi Android',
+        subtitle: 'Kirim peringatan darurat di bilah status',
+        granted: status.notificationsEnabled,
+        onConfigure: gateway.openNotificationSettings,
+      ),
+      (
+        title: 'Pop-Up di Atas Aplikasi',
+        subtitle: 'Munculkan layar BAHAYA saat app ditutup',
+        granted: status.overlayEnabled,
+        onConfigure: gateway.openOverlaySettings,
+      ),
+      if (status.androidSdkInt >= 34)
+        (
+          title: 'Layar Penuh Darurat',
+          subtitle: 'Buka pop-up otomatis saat layar terkunci',
+          granted: status.fullScreenIntentEnabled,
+          onConfigure: gateway.openFullScreenIntentSettings,
+        ),
+      (
+        title: 'Bebas Hemat Baterai',
+        subtitle: 'Jaga layanan latar tidak dimatikan sistem',
+        granted: status.ignoringBatteryOptimizations,
+        onConfigure: gateway.openBatteryOptimizationSettings,
+      ),
+    ];
+
+    return DashboardCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              DashboardIconBadge(
+                icon: Icons.notifications_active_outlined,
+                color: palette.accent,
+              ),
+              const SizedBox(width: 11),
+              Expanded(
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      'Pemantauan Latar Belakang',
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 15,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: palette.textPrimary,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                decoration: BoxDecoration(
+                  color: pillSurface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: pillColor.withValues(alpha: 0.35),
+                  ),
+                ),
+                child: Text(
+                  pillLabel,
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1,
+                    fontWeight: FontWeight.w700,
+                    color: pillColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 13),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            decoration: BoxDecoration(
+              color: colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Pantau saat aplikasi ditutup',
+                        style: TextStyle(
+                          fontSize: 13,
+                          height: 1.25,
+                          fontWeight: FontWeight.w700,
+                          color: palette.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        status.monitorEnabled
+                            ? (status.isRunning
+                                  ? 'Layanan latar aktif memantau Node-01.'
+                                  : 'Siap memantau saat aplikasi di latar.')
+                            : 'Aktifkan untuk menerima alarm BAHAYA di latar.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          height: 1.35,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Switch.adaptive(
+                  value: status.monitorEnabled,
+                  onChanged: (value) {
+                    unawaited(
+                      ref
+                          .read(backgroundMonitorStatusProvider.notifier)
+                          .setEnabled(value),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Container(
+            decoration: BoxDecoration(
+              color: colors.surfaceMuted,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: Column(
+              children: [
+                for (var i = 0; i < permissionItems.length; i++) ...[
+                  if (i > 0)
+                    Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: colors.cardBorder,
+                    ),
+                  _PermissionCheckRow(
+                    title: permissionItems[i].title,
+                    subtitle: permissionItems[i].subtitle,
+                    granted: permissionItems[i].granted,
+                    onConfigure: () {
+                      unawaited(permissionItems[i].onConfigure());
+                    },
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          Text(
+            'Tetap aktif saat TERRA ditutup dari Recent Apps (di Xiaomi/MIUI, '
+            'aktifkan juga Mulai Otomatis). Jika dihentikan lewat Force Stop '
+            'di Pengaturan Android, layanan baru berjalan lagi saat aplikasi '
+            'dibuka.',
+            style: TextStyle(
+              fontSize: 11,
+              height: 1.45,
+              color: palette.textMuted,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PermissionCheckRow extends StatelessWidget {
+  const _PermissionCheckRow({
+    required this.title,
+    required this.subtitle,
+    required this.granted,
+    required this.onConfigure,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool granted;
+  final VoidCallback onConfigure;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      child: Row(
+        children: [
+          Icon(
+            granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
+            size: 18,
+            color: granted ? palette.safeText : palette.warningText,
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.25,
+                    fontWeight: FontWeight.w600,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.35,
+                    color: palette.textMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (granted)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                color: colors.safeSoft,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: palette.safeText.withValues(alpha: 0.28),
+                ),
+              ),
+              child: Text(
+                'Aktif',
+                style: TextStyle(
+                  fontSize: 10.5,
+                  height: 1,
+                  fontWeight: FontWeight.w700,
+                  color: palette.safeText,
+                ),
+              ),
+            )
+          else
+            ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 56, minHeight: 36),
+              child: Material(
+                color: palette.accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(10),
+                child: InkWell(
+                  onTap: onConfigure,
+                  borderRadius: BorderRadius.circular(10),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: palette.accent.withValues(alpha: 0.35),
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      'Atur',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1,
+                        fontWeight: FontWeight.w700,
+                        color: palette.accent,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

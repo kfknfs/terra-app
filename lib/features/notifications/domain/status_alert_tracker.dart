@@ -66,6 +66,34 @@ class StatusAlertNotification {
       triggeredAt: state.serverNow,
     );
   }
+
+  /// Membangun peringatan pop-up dari payload service latar native Android.
+  ///
+  /// Mengembalikan `null` bila status bukan `WASPADA` atau `BAHAYA`.
+  static StatusAlertNotification? fromNativeEmergencyPayload(
+    Map<Object?, Object?> rawPayload,
+  ) {
+    final current = TerraStatus.parse(rawPayload['status']);
+    if (current == null || current == TerraStatus.aman) {
+      return null;
+    }
+
+    final previous = TerraStatus.parse(rawPayload['previous_status']);
+    final telemetry = RealtimeTelemetry.fromMap(rawPayload);
+    final triggeredMs =
+        (rawPayload['triggered_at_ms'] as num?)?.toInt() ??
+        telemetry.timestamp;
+    final triggeredAt = triggeredMs != null && triggeredMs > 0
+        ? DateTime.fromMillisecondsSinceEpoch(triggeredMs)
+        : null;
+
+    return StatusAlertTracker.buildFromTelemetry(
+      telemetry: telemetry,
+      triggeredAt: triggeredAt,
+      previous: previous,
+      current: current,
+    );
+  }
 }
 
 /// Hasil evaluasi status live untuk memisahkan pengiriman notifikasi tray OS
@@ -139,7 +167,21 @@ class StatusAlertTracker {
     required TerraStatus? previous,
     required TerraStatus current,
   }) {
-    final telemetry = state.telemetry;
+    return buildFromTelemetry(
+      telemetry: state.telemetry,
+      triggeredAt: state.serverNow,
+      previous: previous,
+      current: current,
+    );
+  }
+
+  /// Menyusun objek peringatan konsisten untuk tracker Flutter dan alarm native.
+  static StatusAlertNotification buildFromTelemetry({
+    required RealtimeTelemetry? telemetry,
+    required DateTime? triggeredAt,
+    required TerraStatus? previous,
+    required TerraStatus current,
+  }) {
     final tilt = formatAngle(telemetry?.effectiveTilt);
     final moisture = formatPercent(telemetry?.moisture);
     final vibration = formatGram(telemetry?.vibrationGrams);
@@ -169,7 +211,7 @@ class StatusAlertTracker {
       buzzerActive: telemetry?.buzzerActive == null
           ? null
           : telemetry!.buzzerActive != 0,
-      triggeredAt: state.serverNow,
+      triggeredAt: triggeredAt,
     );
   }
 

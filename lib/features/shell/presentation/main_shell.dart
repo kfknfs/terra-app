@@ -10,6 +10,7 @@ import '../../auth/domain/app_user.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../history/presentation/history_screen.dart';
+import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/domain/status_alert_tracker.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
@@ -34,6 +35,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   bool _alarmDialogOpen = false;
   RawDialogRoute<void>? _alarmRoute;
   StreamSubscription<String?>? _notifTapSub;
+  StreamSubscription<Map<String, Object?>>? _nativeAlarmSub;
 
   @override
   void initState() {
@@ -46,6 +48,10 @@ class _MainShellState extends ConsumerState<MainShell> {
             setState(() => _index = 0);
           }
         });
+
+    final bgGateway = ref.read(backgroundMonitorGatewayProvider);
+    _nativeAlarmSub = bgGateway.onEmergencyAlarm.listen(_handleNativeAlarm);
+    unawaited(_initBackgroundMonitor(bgGateway));
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
@@ -62,7 +68,43 @@ class _MainShellState extends ConsumerState<MainShell> {
   @override
   void dispose() {
     unawaited(_notifTapSub?.cancel());
+    unawaited(_nativeAlarmSub?.cancel());
     super.dispose();
+  }
+
+  Future<void> _initBackgroundMonitor(
+    BackgroundMonitorGateway bgGateway,
+  ) async {
+    final pending = await bgGateway.consumePendingEmergencyAlarm();
+    if (!mounted) {
+      return;
+    }
+    if (pending != null) {
+      _handleNativeAlarm(pending);
+    }
+
+    await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
+    if (!mounted) {
+      return;
+    }
+    final status = ref.read(backgroundMonitorStatusProvider);
+    if (status.isSupported && status.monitorEnabled) {
+      await bgGateway.startMonitoring();
+      if (mounted) {
+        await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
+      }
+    }
+  }
+
+  void _handleNativeAlarm(Map<String, Object?> payload) {
+    final alert = StatusAlertNotification.fromNativeEmergencyPayload(payload);
+    if (alert == null || !mounted) {
+      return;
+    }
+    if (_index != 0) {
+      setState(() => _index = 0);
+    }
+    ref.read(activeAlarmAlertProvider.notifier).show(alert);
   }
 
   @override
@@ -185,6 +227,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       },
     );
     _alarmRoute = route;
+    final bgGateway = ref.read(backgroundMonitorGatewayProvider);
 
     try {
       await Navigator.of(context, rootNavigator: true).push(route);
@@ -193,6 +236,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       if (identical(_alarmRoute, route)) {
         _alarmRoute = null;
       }
+      unawaited(bgGateway.clearLockScreenFlags());
       if (mounted && ref.read(activeAlarmAlertProvider) != null) {
         ref.read(activeAlarmAlertProvider.notifier).dismiss();
       }

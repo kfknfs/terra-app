@@ -15,12 +15,14 @@ import '../domain/status_alert_tracker.dart';
 /// Android 13+).
 /// Source: https://pub.dev/documentation/flutter_local_notifications/latest/
 ///
-/// Catatan: notifikasi lokal ini hanya aktif selama proses aplikasi TERRA
-/// masih hidup (foreground/background). Notifikasi ketika aplikasi ditutup
-/// penuh tidak tercakup dan memerlukan FCM + Cloud Functions.
+/// Catatan: selain notifikasi lokal ini, pada Android tersedia
+/// [TerraMonitorService] (Foreground Service) untuk tetap memantau RTDB saat
+/// aplikasi ditutup dari Recent Apps (kecuali bila dihentikan lewat Force Stop).
 class FlutterLocalNotificationGateway implements LocalNotificationGateway {
-  FlutterLocalNotificationGateway({FlutterLocalNotificationsPlugin? plugin})
-    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationGateway({
+    FlutterLocalNotificationsPlugin? plugin,
+    this.shouldSuppressDisplay,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   static const String channelId = 'terra_status_alerts';
   static const String channelName = 'Peringatan Status Lereng';
@@ -28,6 +30,7 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
       'Notifikasi lokal saat status lereng berubah menjadi WASPADA atau BAHAYA.';
 
   final FlutterLocalNotificationsPlugin _plugin;
+  final bool Function()? shouldSuppressDisplay;
   final StreamController<String?> _tapController =
       StreamController<String?>.broadcast();
   bool _initialized = false;
@@ -87,6 +90,9 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
   @override
   Future<void> showStatusAlert(StatusAlertNotification alert) async {
     if (!_isAndroid) {
+      return;
+    }
+    if (shouldSuppressDisplay?.call() == true) {
       return;
     }
 
