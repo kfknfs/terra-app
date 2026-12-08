@@ -7,6 +7,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'app.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/ai_agent/domain/ai_draft_storage.dart';
+import 'features/ai_agent/providers/ai_agent_providers.dart';
 import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
@@ -17,12 +19,14 @@ Future<void> main() async {
 
   Object? startupError;
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
+  AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
 
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
+    aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
   } on Object catch (error) {
-    debugPrint('TERRA: gagal memuat pilihan tema tersimpan: $error');
+    debugPrint('TERRA: gagal memuat preferensi lokal: $error');
   }
 
   if (AppConfig.useMock) {
@@ -73,6 +77,7 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
+        aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,

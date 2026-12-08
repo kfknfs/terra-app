@@ -157,7 +157,19 @@ class DashboardController extends Notifier<DashboardViewState> {
       return;
     }
     _trimTrend();
-    state = _computeState();
+    final next = _computeState();
+    // Hindari rebuild 1 Hz sia-sia saat kondisi menunggu/putus dan usia data
+    // tidak berubah atau grafik tren sedang kosong.
+    if (state.condition == next.condition &&
+        identical(state.telemetry, next.telemetry) &&
+        state.connected == next.connected &&
+        state.errorMessage == next.errorMessage &&
+        state.trend.length == next.trend.length &&
+        state.dataAge?.inSeconds == next.dataAge?.inSeconds &&
+        (!next.condition.isLive || next.trend.isEmpty)) {
+      return;
+    }
+    state = next;
   }
 
   DashboardViewState _computeState() {

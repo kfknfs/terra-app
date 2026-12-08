@@ -133,9 +133,10 @@ class AndroidAppUpdateGateway implements AppUpdateGateway {
         const Duration(seconds: 30),
       );
       if (response.statusCode != HttpStatus.ok) {
-        throw AppUpdateException(
-          'Gagal mengunduh APK (HTTP ${response.statusCode}).',
-        );
+        final message = response.statusCode == HttpStatus.notFound
+            ? 'Berkas pembaruan belum tersedia di server.'
+            : 'Server pembaruan sedang bermasalah. Coba beberapa saat lagi.';
+        throw AppUpdateException(message);
       }
 
       final totalBytes = response.contentLength > 0

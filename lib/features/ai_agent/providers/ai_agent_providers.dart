@@ -5,8 +5,15 @@ import '../../../core/config/app_config.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../history/providers/history_providers.dart';
 import '../data/gemini_terra_ai_gateway.dart';
+import '../domain/ai_draft_storage.dart';
 import '../domain/terra_ai_gateway.dart';
 import '../domain/terra_ai_models.dart';
+
+/// Penyimpanan draf pesan Asisten AI. `main()` menggantinya dengan
+/// [SharedPreferencesAiDraftStorage].
+final aiDraftStorageProvider = Provider<AiDraftStorage>((ref) {
+  return InMemoryAiDraftStorage();
+});
 
 /// Gateway AI aktif. Dapat di-override saat pengujian widget/unit.
 final terraAiGatewayProvider = Provider<TerraAiGateway>((ref) {

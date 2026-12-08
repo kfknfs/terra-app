@@ -49,10 +49,17 @@ class GeoMascotAvatar extends StatelessWidget {
     final duration = TerraMotion.duration(context, TerraMotion.medium);
     final radius = (size * 0.30).clamp(8.0, 16.0).toDouble();
 
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 256);
+
     final image = Image.asset(
       assetPath,
       key: ValueKey<String>(assetPath),
       fit: BoxFit.contain,
+      cacheWidth: cacheSize,
+      cacheHeight: cacheSize,
+      gaplessPlayback: true,
       filterQuality: FilterQuality.high,
       semanticLabel: 'Maskot AI Geo (${condition.heroTitle})',
     );

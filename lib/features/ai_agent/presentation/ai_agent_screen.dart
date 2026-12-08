@@ -8,7 +8,7 @@ import '../../../core/theme/terra_palette.dart';
 import '../../../core/utils/number_format.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/domain/dashboard_condition.dart';
-import '../../dashboard/domain/dashboard_view_state.dart';
+import '../../dashboard/domain/realtime_telemetry.dart';
 import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/presentation/widgets/dashboard_header.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
@@ -37,12 +37,47 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
 
   final TextEditingController _inputController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
+  Timer? _draftSaveTimer;
+  bool _draftRestoredBanner = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final saved = ref
+        .read(aiDraftStorageProvider)
+        .readDraft(now: ref.read(clockProvider)());
+    if (saved != null && saved.text.isNotEmpty) {
+      _inputController.text = saved.text;
+      _draftRestoredBanner = true;
+    }
+    _inputController.addListener(_onDraftChanged);
+  }
 
   @override
   void dispose() {
+    _draftSaveTimer?.cancel();
+    _inputController.removeListener(_onDraftChanged);
     _inputController.dispose();
     _scrollController.dispose();
     super.dispose();
+  }
+
+  void _onDraftChanged() {
+    _draftSaveTimer?.cancel();
+    final currentText = _inputController.text;
+    if (currentText.trim().isEmpty && _draftRestoredBanner && mounted) {
+      setState(() => _draftRestoredBanner = false);
+    }
+    _draftSaveTimer = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) {
+        return;
+      }
+      unawaited(
+        ref
+            .read(aiDraftStorageProvider)
+            .writeDraft(_inputController.text, now: ref.read(clockProvider)()),
+      );
+    });
   }
 
   void _scrollToBottomSoon() {
@@ -58,13 +93,22 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
     });
   }
 
+  void _clearDraft() {
+    _draftSaveTimer?.cancel();
+    _inputController.clear();
+    if (_draftRestoredBanner && mounted) {
+      setState(() => _draftRestoredBanner = false);
+    }
+    unawaited(ref.read(aiDraftStorageProvider).clearDraft());
+  }
+
   void _submitText([String? overrideText]) {
     final text = (overrideText ?? _inputController.text).trim();
     if (text.isEmpty) {
       return;
     }
     if (overrideText == null) {
-      _inputController.clear();
+      _clearDraft();
     }
     unawaited(ref.read(aiAgentControllerProvider.notifier).sendMessage(text));
   }
@@ -73,10 +117,12 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
-    final dashboardState = ref.watch(dashboardViewModelProvider);
+    final (condition, telemetry) = ref.watch(
+      dashboardViewModelProvider.select((s) => (s.condition, s.telemetry)),
+    );
     final aiState = ref.watch(aiAgentControllerProvider);
     final gateway = ref.watch(terraAiGatewayProvider);
-    final isSensorFault = dashboardState.telemetry?.isSensorFault ?? false;
+    final isSensorFault = telemetry?.isSensorFault ?? false;
 
     ref.listen<int>(
       aiAgentControllerProvider.select((s) => s.messages.length),
@@ -102,7 +148,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
 
     return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: dashboardPageGradient(palette, dashboardState.condition),
+        gradient: dashboardPageGradient(palette, condition),
       ),
       child: SafeArea(
         bottom: false,
@@ -112,7 +158,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
               child: DashboardHeader(
                 user: widget.user,
-                condition: dashboardState.condition,
+                condition: condition,
                 onAvatarTap: widget.onOpenAbout,
               ),
             ),
@@ -120,15 +166,19 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: _ContextBanner(
-                dashboardState: dashboardState,
+                condition: condition,
+                telemetry: telemetry,
                 includeLiveContext: aiState.includeLiveContext,
                 isCloudConfigured: gateway.isCloudConfigured,
                 onToggleContext: () => ref
                     .read(aiAgentControllerProvider.notifier)
                     .toggleIncludeLiveContext(),
-                onReset: () => ref
-                    .read(aiAgentControllerProvider.notifier)
-                    .clearConversation(),
+                onReset: () {
+                  _clearDraft();
+                  ref
+                      .read(aiAgentControllerProvider.notifier)
+                      .clearConversation();
+                },
               ),
             ),
             const SizedBox(height: 8),
@@ -162,7 +212,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                   if (index >= aiState.messages.length) {
                     return _LoadingBubble(
                       palette: palette,
-                      condition: dashboardState.condition,
+                      condition: condition,
                       isSensorFault: isSensorFault,
                     );
                   }
@@ -176,7 +226,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                       message: message,
                       palette: palette,
                       userBubbleBg: userBubbleBg,
-                      condition: dashboardState.condition,
+                      condition: condition,
                       isSensorFault: isSensorFault,
                     ),
                   );
@@ -220,6 +270,59 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
               ),
             ),
             const SizedBox(height: 8),
+            if (_draftRestoredBanner)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceMuted,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: colors.cardBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.restore_rounded,
+                        size: 15,
+                        color: palette.accent,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          'Draf pesan dipulihkan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: palette.textSecondary,
+                          ),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _clearDraft,
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(48, 44),
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          'Hapus Draf',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.accent,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
             Container(
               padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
               decoration: BoxDecoration(
@@ -308,14 +411,16 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
 
 class _ContextBanner extends StatelessWidget {
   const _ContextBanner({
-    required this.dashboardState,
+    required this.condition,
+    required this.telemetry,
     required this.includeLiveContext,
     required this.isCloudConfigured,
     required this.onToggleContext,
     required this.onReset,
   });
 
-  final DashboardViewState dashboardState;
+  final DashboardCondition condition;
+  final RealtimeTelemetry? telemetry;
   final bool includeLiveContext;
   final bool isCloudConfigured;
   final VoidCallback onToggleContext;
@@ -325,8 +430,7 @@ class _ContextBanner extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
-    final condition = dashboardState.condition;
-    final t = dashboardState.telemetry;
+    final t = telemetry;
     final isSensorFault = t?.isSensorFault ?? false;
     final dotColor = condition.textColor(palette);
 
@@ -337,146 +441,155 @@ class _ContextBanner extends StatelessWidget {
         : condition.heroTitle;
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 10, 4, 8),
       decoration: BoxDecoration(
         color: colors.card,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.cardBorder),
       ),
-      child: Row(
+      child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GeoMascotAvatar(
-            condition: condition,
-            isSensorFault: isSensorFault,
-            size: 46,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              GeoMascotAvatar(
+                condition: condition,
+                isSensorFault: isSensorFault,
+                size: 46,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        'Geo \u00B7 Asisten TERRA',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.15,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 3,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.chipSurface,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: colors.chipBorder),
-                      ),
-                      child: Text(
-                        isCloudConfigured ? 'Gemini AI' : 'Mode Lokal',
-                        style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textSecondary,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 2),
-                    IconButton(
-                      onPressed: onReset,
-                      tooltip: 'Mulai ulang percakapan',
-                      icon: Icon(
-                        Icons.refresh_rounded,
-                        size: 18,
-                        color: palette.textMuted,
-                      ),
-                      style: IconButton.styleFrom(
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        padding: EdgeInsets.zero,
-                      ),
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 32,
-                        minHeight: 32,
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Row(
-                  children: [
-                    Container(
-                      width: 6.5,
-                      height: 6.5,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: Text(
-                        statusSummary,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.textSecondary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                InkWell(
-                  onTap: onToggleContext,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 4,
-                      horizontal: 1,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                    Row(
                       children: [
-                        Icon(
-                          includeLiveContext
-                              ? Icons.check_box_rounded
-                              : Icons.check_box_outline_blank_rounded,
-                          size: 15,
-                          color: includeLiveContext
-                              ? palette.accent
-                              : palette.textMuted,
-                        ),
-                        const SizedBox(width: 6),
                         Flexible(
                           child: Text(
-                            'Sertakan data sensor & riwayat 24 jam',
+                            'Geo \u00B7 Asisten TERRA',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w500,
-                              color: palette.textMuted,
+                              fontSize: 12.5,
+                              height: 1.15,
+                              fontWeight: FontWeight.w700,
+                              color: palette.textPrimary,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: colors.chipSurface,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: colors.chipBorder),
+                          ),
+                          child: Text(
+                            isCloudConfigured ? 'Gemini AI' : 'Mode Lokal',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 4),
+                    Row(
+                      children: [
+                        Container(
+                          width: 6.5,
+                          height: 6.5,
+                          decoration: BoxDecoration(
+                            color: dotColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            statusSummary,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: palette.textSecondary,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                onPressed: onReset,
+                tooltip: 'Mulai ulang percakapan',
+                icon: Icon(
+                  Icons.refresh_rounded,
+                  size: 18,
+                  color: palette.textMuted,
+                ),
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  padding: EdgeInsets.zero,
+                ),
+                visualDensity: VisualDensity.compact,
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(left: 56, right: 8),
+            child: Material(
+              type: MaterialType.transparency,
+              child: InkWell(
+                onTap: onToggleContext,
+                borderRadius: BorderRadius.circular(10),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 4,
+                    horizontal: 1,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        includeLiveContext
+                            ? Icons.check_box_rounded
+                            : Icons.check_box_outline_blank_rounded,
+                        size: 15,
+                        color: includeLiveContext
+                            ? palette.accent
+                            : palette.textMuted,
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          'Sertakan data sensor & riwayat 24 jam',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: palette.textMuted,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-              ],
+              ),
             ),
           ),
         ],
@@ -580,6 +693,7 @@ class _FallbackBanner extends StatelessWidget {
             icon: Icon(Icons.close_rounded, size: 16, color: palette.textMuted),
             tooltip: 'Tutup pesan',
             visualDensity: VisualDensity.compact,
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
           ),
         ],
       ),

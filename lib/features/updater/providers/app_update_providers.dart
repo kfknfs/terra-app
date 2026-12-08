@@ -1,4 +1,8 @@
+import 'dart:async';
+import 'dart:io';
+
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_config.dart';
@@ -6,6 +10,41 @@ import '../../about/domain/app_changelog.dart';
 import '../data/android_app_update_gateway.dart';
 import '../domain/app_update_gateway.dart';
 import '../domain/app_update_info.dart';
+
+/// Mengubah pengecualian teknis pembaruan menjadi pesan Indonesia yang ramah.
+String friendlyAppUpdateError(
+  Object error, {
+  required String actionLabel,
+}) {
+  debugPrint('TERRA updater ($actionLabel): $error');
+  if (error is AppUpdateException) {
+    return error.message;
+  }
+  if (error is TimeoutException ||
+      error is SocketException ||
+      error is HandshakeException) {
+    return 'Koneksi lambat atau terputus saat $actionLabel. '
+        'Periksa internet lalu coba lagi.';
+  }
+  final lower = error.toString().toLowerCase();
+  if (lower.contains('timeout') ||
+      lower.contains('socket') ||
+      lower.contains('clientexception') ||
+      lower.contains('network')) {
+    return 'Koneksi lambat atau terputus saat $actionLabel. '
+        'Periksa internet lalu coba lagi.';
+  }
+  if (error is FormatException ||
+      lower.contains('sha-256') ||
+      lower.contains('sha256') ||
+      lower.contains('arsip apk')) {
+    return 'Berkas pembaruan rusak atau tidak valid. Coba unduh ulang.';
+  }
+  if (error is PlatformException) {
+    return 'Gagal membuka pemasang Android. Pastikan izin instalasi aktif lalu coba lagi.';
+  }
+  return 'Terjadi kendala saat $actionLabel. Coba beberapa saat lagi.';
+}
 
 /// Gerbang pembaruan aktif: mode mock saat pengujian / tanpa Firebase, dan
 /// [AndroidAppUpdateGateway] saat berjalan di Android produksi.
@@ -192,7 +231,10 @@ class AppUpdateController extends Notifier<AppUpdateState> {
         state = state.copyWith(
           installed: installed,
           phase: AppUpdatePhase.error,
-          errorMessage: 'Gagal memeriksa pembaruan: $error',
+          errorMessage: friendlyAppUpdateError(
+            error,
+            actionLabel: 'memeriksa pembaruan',
+          ),
         );
       }
     }
@@ -250,7 +292,10 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       }
       state = state.copyWith(
         phase: AppUpdatePhase.error,
-        errorMessage: error.toString(),
+        errorMessage: friendlyAppUpdateError(
+          error,
+          actionLabel: 'mengunduh pembaruan',
+        ),
       );
     }
   }
@@ -320,7 +365,10 @@ class AppUpdateController extends Notifier<AppUpdateState> {
       }
       state = state.copyWith(
         phase: AppUpdatePhase.error,
-        errorMessage: error.toString(),
+        errorMessage: friendlyAppUpdateError(
+          error,
+          actionLabel: 'memasang pembaruan',
+        ),
       );
     }
   }

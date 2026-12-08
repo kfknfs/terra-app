@@ -147,22 +147,9 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 360),
-            child: AnimatedContainer(
-              duration: stateDuration,
-              curve: Curves.easeOutCubic,
-              clipBehavior: Clip.antiAlias,
+            child: DecoratedBox(
               decoration: BoxDecoration(
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  stops: const [0, 0.34, 1],
-                  colors: [cardWash, palette.surface, palette.surface],
-                ),
                 borderRadius: BorderRadius.circular(24),
-                border: Border.all(
-                  color: accentColor.withValues(alpha: isDark ? 0.48 : 0.35),
-                  width: 1.2,
-                ),
                 boxShadow: [
                   BoxShadow(
                     color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.22),
@@ -171,7 +158,24 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
                   ),
                 ],
               ),
-              child: SingleChildScrollView(
+              child: AnimatedContainer(
+                duration: stateDuration,
+                curve: Curves.easeOutCubic,
+                clipBehavior: Clip.antiAlias,
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    stops: const [0, 0.34, 1],
+                    colors: [cardWash, palette.surface, palette.surface],
+                  ),
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: accentColor.withValues(alpha: isDark ? 0.48 : 0.35),
+                    width: 1.2,
+                  ),
+                ),
+                child: SingleChildScrollView(
                 physics: const ClampingScrollPhysics(),
                 padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
                 child: Column(
@@ -378,6 +382,7 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
                   ],
                 ),
               ),
+            ),
             ),
           ),
         ),

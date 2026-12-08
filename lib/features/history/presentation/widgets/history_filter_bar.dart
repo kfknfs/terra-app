@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../../dashboard/domain/terra_status.dart';
 import '../../domain/history_filter.dart';
@@ -82,8 +83,8 @@ class _FilterChipButton extends StatelessWidget {
           onTap: onTap,
           borderRadius: BorderRadius.circular(999),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            constraints: const BoxConstraints(minHeight: 36),
+            duration: TerraMotion.duration(context, TerraMotion.fast),
+            constraints: const BoxConstraints(minHeight: 40),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
             decoration: BoxDecoration(
               color: backgroundColor,
