@@ -8,6 +8,7 @@ import '../../auth/domain/app_user.dart';
 import '../domain/dashboard_view_state.dart';
 import '../providers/dashboard_providers.dart';
 import 'dashboard_style.dart';
+import 'widgets/dashboard_air_card.dart';
 import 'widgets/dashboard_connection_card.dart';
 import 'widgets/dashboard_debug_panel.dart';
 import 'widgets/dashboard_footer_info.dart';
@@ -80,6 +81,8 @@ class DashboardScreen extends ConsumerWidget {
         const SizedBox(height: 12),
         DashboardMoistureCard(state: state),
         const SizedBox(height: 12),
+        DashboardAirCard(state: state),
+        const SizedBox(height: 12),
         DashboardStatusMeaningCard(activeStatus: condition.status),
       ];
     }
@@ -100,6 +103,8 @@ class DashboardScreen extends ConsumerWidget {
       DashboardTiltCard(state: state),
       const SizedBox(height: 12),
       DashboardMoistureCard(state: state),
+      const SizedBox(height: 12),
+      DashboardAirCard(state: state),
     ];
   }
 }

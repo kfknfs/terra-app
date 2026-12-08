@@ -153,25 +153,64 @@ class MockDashboardRepository implements DashboardRepository {
     required int phase,
   }) {
     final wobble = math.sin(phase * 0.65);
-    final (status, roll, pitch, moisture, vibration) = switch (scenario) {
-      MockScenario.aman => (TerraStatus.aman, -2.3, 12.6, 45.2, 0.02),
-      MockScenario.waspada => (TerraStatus.waspada, 8.4, 21.7, 62.5, 0.18),
-      MockScenario.bahaya => (TerraStatus.bahaya, 14.2, 34.8, 83.1, 0.46),
-      MockScenario.dataUsang || MockScenario.koneksiTerputus => (
-        TerraStatus.waspada,
-        8.4,
-        21.7,
-        62.5,
-        0.18,
-      ),
-      MockScenario.menungguData => (TerraStatus.aman, -2.3, 12.6, 45.2, 0.02),
-    };
+    final (status, roll, pitch, moisture, vibration, airTemp, airHumidity) =
+        switch (scenario) {
+          MockScenario.aman => (
+            TerraStatus.aman,
+            -2.3,
+            12.6,
+            45.2,
+            0.02,
+            28.4,
+            71.0,
+          ),
+          MockScenario.waspada => (
+            TerraStatus.waspada,
+            8.4,
+            21.7,
+            62.5,
+            0.18,
+            29.1,
+            78.0,
+          ),
+          MockScenario.bahaya => (
+            TerraStatus.bahaya,
+            14.2,
+            34.8,
+            83.1,
+            0.46,
+            27.8,
+            86.0,
+          ),
+          MockScenario.dataUsang || MockScenario.koneksiTerputus => (
+            TerraStatus.waspada,
+            8.4,
+            21.7,
+            62.5,
+            0.18,
+            29.1,
+            78.0,
+          ),
+          MockScenario.menungguData => (
+            TerraStatus.aman,
+            -2.3,
+            12.6,
+            45.2,
+            0.02,
+            28.4,
+            71.0,
+          ),
+        };
 
     final adjustedRoll = roll + wobble * 0.18;
     final adjustedPitch = pitch + wobble * 0.22;
     final adjustedMoisture = (moisture + wobble * 0.7).clamp(0, 100).toDouble();
     final adjustedVibration = math
         .max(0, vibration + wobble * 0.008)
+        .toDouble();
+    final adjustedAirTemp = airTemp + wobble * 0.1;
+    final adjustedAirHumidity = (airHumidity + wobble * 0.5)
+        .clamp(0, 100)
         .toDouble();
 
     return RealtimeTelemetry(
@@ -181,6 +220,8 @@ class MockDashboardRepository implements DashboardRepository {
       moisture: adjustedMoisture,
       soilRawAdc: (380 + adjustedMoisture * 3).round(),
       vibrationDelta: adjustedVibration,
+      airTemp: adjustedAirTemp,
+      airHumidity: adjustedAirHumidity,
       ledBlue: status == TerraStatus.aman ? 1 : 0,
       ledYellow: status == TerraStatus.waspada ? 1 : 0,
       ledRed: status == TerraStatus.bahaya ? 1 : 0,

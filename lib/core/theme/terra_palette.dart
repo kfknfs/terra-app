@@ -134,6 +134,7 @@ class TerraDashboardColors {
     required this.chartTilt,
     required this.chartMoisture,
     required this.chartVibration,
+    required this.airAccent,
     required this.chartGrid,
     required this.chartFill,
     required this.dashedBorder,
@@ -178,6 +179,7 @@ class TerraDashboardColors {
   final Color chartTilt;
   final Color chartMoisture;
   final Color chartVibration;
+  final Color airAccent;
   final Color chartGrid;
   final Color chartFill;
   final Color dashedBorder;
@@ -224,6 +226,7 @@ class TerraDashboardColors {
     chartTilt: Color(0xFF60A5FA),
     chartMoisture: Color(0xFF2DD4BF),
     chartVibration: Color(0xFFA78BFA),
+    airAccent: Color(0xFFFB923C),
     chartGrid: Color(0xFF263454),
     chartFill: Color(0xFF1F3B52),
     dashedBorder: Color(0xFF475569),
@@ -269,6 +272,7 @@ class TerraDashboardColors {
     chartTilt: Color(0xFF2563EB),
     chartMoisture: Color(0xFF0D9488),
     chartVibration: Color(0xFF7C3AED),
+    airAccent: Color(0xFFEA580C),
     chartGrid: Color(0xFFE2E8F0),
     chartFill: Color(0xFFD5F5F0),
     dashedBorder: Color(0xFFCBD5E1),

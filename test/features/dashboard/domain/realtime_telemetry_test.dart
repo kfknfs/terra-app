@@ -15,6 +15,8 @@ void main() {
         'moisture': 45,
         'soil_raw_adc': 515,
         'vibration_delta': 0.02,
+        'air_temp': 28.4,
+        'air_humidity': 71,
         'led_blue': 1,
         'led_yellow': 0,
         'led_red': 0,
@@ -29,10 +31,12 @@ void main() {
       expect(telemetry.soilRawAdc, 515);
       expect(telemetry.vibrationDelta, 0.02);
       expect(telemetry.vibrationGrams, 0.02);
+      expect(telemetry.airTemp, 28.4);
+      expect(telemetry.airHumidity, 71.0);
       expect(telemetry.hasReading, isTrue);
     });
 
-    test('field lama seperti air_temp, air_humidity, dan mpu_roll diabaikan aman', () {
+    test('field DHT22 air_temp dan air_humidity dibaca serta diserialisasi sementara field MPU diabaikan', () {
       final telemetry = RealtimeTelemetry.fromMap({
         'status': 'AMAN',
         'roll': -2.3,
@@ -50,8 +54,10 @@ void main() {
       expect(telemetry.status, TerraStatus.aman);
       expect(telemetry.roll, -2.3);
       expect(telemetry.pitch, 12.6);
-      expect(serialized.containsKey('air_temp'), isFalse);
-      expect(serialized.containsKey('air_humidity'), isFalse);
+      expect(telemetry.airTemp, 28.0);
+      expect(telemetry.airHumidity, 65.5);
+      expect(serialized['air_temp'], 28.0);
+      expect(serialized['air_humidity'], 65.5);
       expect(serialized.containsKey('mpu_roll'), isFalse);
       expect(serialized.containsKey('adxl_roll'), isFalse);
       expect(serialized.containsKey('vibration'), isFalse);
@@ -176,6 +182,7 @@ void main() {
       expect(aman.ledLabel, 'LED Biru');
       expect(SensorLabels.tilt, 'ADXL345');
       expect(SensorLabels.vibration, 'ADXL345');
+      expect(SensorLabels.air, 'DHT22');
       expect(
         dashboardLedColor(TerraPalette.dark, TerraLed.biru),
         TerraPalette.dark.accent,
@@ -195,6 +202,8 @@ void main() {
       moisture: 83.1,
       soilRawAdc: 629,
       vibrationDelta: 0.46,
+      airTemp: 27.8,
+      airHumidity: 86.0,
       ledBlue: 0,
       ledYellow: 0,
       ledRed: 1,
@@ -210,6 +219,8 @@ void main() {
     expect(salinan.moisture, asli.moisture);
     expect(salinan.soilRawAdc, asli.soilRawAdc);
     expect(salinan.vibrationDelta, asli.vibrationDelta);
+    expect(salinan.airTemp, asli.airTemp);
+    expect(salinan.airHumidity, asli.airHumidity);
     expect(salinan.ledRed, asli.ledRed);
     expect(salinan.buzzerActive, asli.buzzerActive);
     expect(salinan.timestamp, asli.timestamp);

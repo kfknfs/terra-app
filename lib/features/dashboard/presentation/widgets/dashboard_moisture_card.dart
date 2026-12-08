@@ -22,42 +22,62 @@ class DashboardMoistureCard extends StatelessWidget {
         ? condition.textColor(palette)
         : palette.textSecondary;
 
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DashboardSectionHeader(
-            icon: Icons.water_drop_outlined,
-            title: 'Kelembapan Tanah',
-            badge: SensorLabels.moisture,
-            color: condition.isLive ? colors.chartMoisture : colors.stale,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            formatPercent(state.telemetry?.moisture),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 30,
-              height: 1,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.8,
-              color: valueColor,
-              fontFeatures: const [FontFeature.tabularFigures()],
+    return Opacity(
+      opacity: condition.isLive ? 1.0 : 0.72,
+      child: DashboardCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DashboardSectionHeader(
+              icon: Icons.water_drop_outlined,
+              title: 'Sensor Kelembapan Tanah',
+              badge: SensorLabels.moisture,
+              color: condition.isLive ? colors.chartMoisture : colors.stale,
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            condition.isLive
-                ? 'Kelembapan tanah terkini (Soil v1.2)'
-                : 'Kelembapan tanah terakhir (Soil v1.2)',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.3,
-              color: palette.textMuted,
+            const SizedBox(height: 14),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: colors.cardInner,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    condition.isLive
+                        ? 'Kadar air tanah'
+                        : 'Kadar air tanah terakhir',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.25,
+                      color: palette.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      formatPercent(state.telemetry?.moisture),
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 22,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        color: valueColor,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

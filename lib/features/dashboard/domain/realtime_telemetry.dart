@@ -23,6 +23,8 @@ class RealtimeTelemetry {
     this.moisture,
     this.soilRawAdc,
     this.vibrationDelta,
+    this.airTemp,
+    this.airHumidity,
     this.legacyVibration,
     this.ledBlue,
     this.ledYellow,
@@ -40,6 +42,10 @@ class RealtimeTelemetry {
   /// Intensitas getaran (g) dari ADXL345.
   final double? vibrationDelta;
 
+  /// Suhu udara (°C) dan kelembapan udara (% RH) dari sensor DHT22.
+  final double? airTemp;
+  final double? airHumidity;
+
   /// Cadangan read-only untuk field lama `vibration` (0/1 atau g).
   final double? legacyVibration;
 
@@ -53,7 +59,7 @@ class RealtimeTelemetry {
 
   /// Membaca map dari Firebase secara defensif.
   ///
-  /// Field lama atau field tak dikenal (seperti `air_temp` / `mpu_roll`)
+  /// Field lama atau field tak dikenal (seperti `mpu_roll` / `adxl_roll`)
   /// diabaikan tanpa error.
   factory RealtimeTelemetry.fromMap(Map<Object?, Object?> map) {
     return RealtimeTelemetry(
@@ -63,6 +69,8 @@ class RealtimeTelemetry {
       moisture: _asDouble(map['moisture']),
       soilRawAdc: _asInt(map['soil_raw_adc']),
       vibrationDelta: _asDouble(map['vibration_delta']),
+      airTemp: _asDouble(map['air_temp']),
+      airHumidity: _asDouble(map['air_humidity']),
       legacyVibration: _asDouble(map['vibration']),
       ledBlue: _asFlag(map['led_blue']),
       ledYellow: _asFlag(map['led_yellow']),
@@ -174,6 +182,8 @@ class RealtimeTelemetry {
       'moisture': moisture,
       'soil_raw_adc': soilRawAdc,
       'vibration_delta': vibrationDelta,
+      'air_temp': airTemp,
+      'air_humidity': airHumidity,
       'led_blue': ledBlue,
       'led_yellow': ledYellow,
       'led_red': ledRed,

@@ -23,73 +23,76 @@ class DashboardTiltCard extends StatelessWidget {
         ? condition.textColor(palette)
         : palette.textSecondary;
 
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DashboardSectionHeader(
-            icon: Icons.change_history_rounded,
-            title: 'Sensor Kemiringan',
-            badge: SensorLabels.tilt,
-            color: condition.isLive ? palette.accent : colors.stale,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Roll: miring kiri-kanan. Pitch: miring depan-belakang. '
-            'Diukur langsung oleh sensor ADXL345.',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.5,
-              color: palette.textSecondary,
+    return Opacity(
+      opacity: condition.isLive ? 1.0 : 0.72,
+      child: DashboardCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DashboardSectionHeader(
+              icon: Icons.change_history_rounded,
+              title: 'Sensor Kemiringan',
+              badge: SensorLabels.tilt,
+              color: condition.isLive ? palette.accent : colors.stale,
             ),
-          ),
-          const SizedBox(height: 14),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              color: colors.cardInner,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: _TiltAxisTile(
-                    label: 'Roll',
-                    value: formatAngle(telemetry?.roll),
-                    valueColor: valueColor,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _TiltAxisTile(
-                    label: 'Pitch',
-                    value: formatAngle(telemetry?.pitch),
-                    valueColor: valueColor,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: _TiltAxisTile(
-                    label: 'Sudut efektif',
-                    value: formatAngle(telemetry?.effectiveTilt),
-                    valueColor: valueColor,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          if (!condition.isLive) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 14),
             Text(
-              'Data kemiringan terakhir (bukan pembacaan terkini)',
+              'Roll: miring kiri-kanan. Pitch: miring depan-belakang. '
+              'Diukur langsung oleh sensor ADXL345.',
               style: TextStyle(
-                fontSize: 11,
-                height: 1.3,
-                color: palette.textMuted,
+                fontSize: 13,
+                height: 1.45,
+                color: palette.textSecondary,
               ),
             ),
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              decoration: BoxDecoration(
+                color: colors.cardInner,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: _TiltAxisTile(
+                      label: 'Roll',
+                      value: formatAngle(telemetry?.roll),
+                      valueColor: valueColor,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _TiltAxisTile(
+                      label: 'Pitch',
+                      value: formatAngle(telemetry?.pitch),
+                      valueColor: valueColor,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _TiltAxisTile(
+                      label: 'Sudut efektif',
+                      value: formatAngle(telemetry?.effectiveTilt),
+                      valueColor: valueColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (!condition.isLive) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Data kemiringan terakhir (bukan pembacaan terkini)',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 1.3,
+                  color: palette.textMuted,
+                ),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }
@@ -118,12 +121,12 @@ class _TiltAxisTile extends StatelessWidget {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 11,
-            height: 1.2,
+            fontSize: 12,
+            height: 1.25,
             color: palette.textMuted,
           ),
         ),
-        const SizedBox(height: 4),
+        const SizedBox(height: 2),
         FittedBox(
           fit: BoxFit.scaleDown,
           alignment: Alignment.centerLeft,
@@ -131,10 +134,9 @@ class _TiltAxisTile extends StatelessWidget {
             value,
             maxLines: 1,
             style: TextStyle(
-              fontSize: 17,
-              height: 1.1,
+              fontSize: 22,
+              height: 1.2,
               fontWeight: FontWeight.w700,
-              letterSpacing: -0.2,
               color: valueColor,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),

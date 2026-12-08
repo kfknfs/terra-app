@@ -57,6 +57,20 @@ String formatPercent(double? value) => formatNumber(value, unit: '%');
 String formatGram(double? value) =>
     formatNumber(value, decimals: 2, unit: ' g');
 
+String formatTemperature(double? value) =>
+    formatNumber(value, decimals: 1, unit: '°C');
+
+/// Kelembapan udara relatif (`71% RH` untuk bilangan bulat, `71,4% RH` untuk desimal).
+String formatRelativeHumidity(double? value) {
+  if (value == null || !value.isFinite) {
+    return '-';
+  }
+  if ((value - value.roundToDouble()).abs() < 0.05) {
+    return '${value.round()}% RH';
+  }
+  return formatNumber(value, decimals: 1, unit: '% RH');
+}
+
 /// Latensi dalam milidetik, atau "-" bila tidak tersedia.
 String formatLatency(Duration? latency) {
   if (latency == null || latency.isNegative) {
