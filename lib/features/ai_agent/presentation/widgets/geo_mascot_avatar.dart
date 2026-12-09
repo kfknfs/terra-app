@@ -5,16 +5,13 @@ import '../../../../core/theme/terra_palette.dart';
 import '../../../dashboard/domain/dashboard_condition.dart';
 import '../../../dashboard/presentation/dashboard_style.dart';
 
-/// Avatar maskot Geo yang ekspresi dan cahayanya mengikuti status lereng.
-///
-/// Aset PNG di-render dengan `BoxFit.contain` di dalam wadah kotak membulat
-/// agar cincin halo di atas kepala Geo tidak terpotong oleh clipping lingkaran.
+/// Avatar maskot Geo dengan bingkai netral dan ring tipis penanda status.
 class GeoMascotAvatar extends StatelessWidget {
   const GeoMascotAvatar({
     super.key,
     required this.condition,
     this.isSensorFault = false,
-    this.size = 44,
+    this.size = 40,
     this.showStatusTint = true,
   });
 
@@ -43,11 +40,9 @@ class GeoMascotAvatar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
     final accent = isSensorFault ? palette.warning : condition.accent(palette);
     final assetPath = assetFor(condition, isSensorFault: isSensorFault);
     final duration = TerraMotion.duration(context, TerraMotion.medium);
-    final radius = (size * 0.30).clamp(8.0, 16.0).toDouble();
 
     final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
         .round()
@@ -69,16 +64,15 @@ class GeoMascotAvatar extends StatelessWidget {
       curve: TerraMotion.curveOut,
       width: size,
       height: size,
-      padding: EdgeInsets.all(size * 0.06),
+      padding: EdgeInsets.all(size * 0.08),
       decoration: BoxDecoration(
-        color: showStatusTint
-            ? accent.withValues(alpha: 0.10)
-            : colors.cardInner,
-        borderRadius: BorderRadius.circular(radius),
+        color: palette.surfaceAlt,
+        shape: BoxShape.circle,
         border: Border.all(
           color: showStatusTint
-              ? accent.withValues(alpha: 0.24)
-              : colors.cardBorder,
+              ? accent.withValues(alpha: 0.45)
+              : palette.line,
+          width: 1.2,
         ),
       ),
       child: duration == Duration.zero

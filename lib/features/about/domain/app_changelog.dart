@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.2.0';
-  static const int buildNumber = 4;
+  static const String versionName = '1.3.0';
+  static const int buildNumber = 5;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,19 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.3.0',
+    buildNumber: 5,
+    dateLabel: '9 Des 2026',
+    title: 'Instrumen Lapangan Carbon Obsidian & Warm Field Paper',
+    changes: [
+      'Tema baru Carbon Obsidian (gelap) & Warm Field Paper (terang) dengan kontras WCAG AA penuh.',
+      'Font instrumen lokal IBM Plex Sans + JetBrains Mono (tabular-nums) tanpa dependensi tambahan.',
+      'Live Cross-Section Slope Clinometer pada Hero Dashboard dengan batas BAHAYA dinamis 14°/16°.',
+      'Matriks telemetri hairline 2x2 menyatu + grafik seismograf 5 menit berskala terpisah (0-40°).',
+      'Penyederhanaan layar Login, Splash topografi 450 ms, Riwayat stratigrafis, konsol Geo, dan Dossier Tentang.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.2.0',
     buildNumber: 4,

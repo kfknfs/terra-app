@@ -5,11 +5,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
+import '../../../core/theme/terra_typography.dart';
 import '../domain/app_update_info.dart';
 import '../providers/app_update_providers.dart';
 
-/// Dialog pembaruan aplikasi TERRA lengkap dengan catatan rilis, progress unduhan,
-/// dan pemeriksaan izin instalasi Android (`REQUEST_INSTALL_PACKAGES`).
+/// Dialog pembaruan aplikasi TERRA bergaya instrumen Carbon Obsidian / Field Paper.
 class AppUpdateDialog extends ConsumerStatefulWidget {
   const AppUpdateDialog({
     super.key,
@@ -74,15 +74,15 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
             padding: const EdgeInsets.all(20),
             decoration: BoxDecoration(
               color: palette.surface,
-              borderRadius: BorderRadius.circular(24),
-              border: Border.all(color: palette.accent.withValues(alpha: 0.35)),
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: palette.line),
               boxShadow: [
                 BoxShadow(
                   color: Colors.black.withValues(
-                    alpha: palette.brightness == Brightness.dark ? 0.55 : 0.18,
+                    alpha: palette.brightness == Brightness.dark ? 0.55 : 0.16,
                   ),
-                  blurRadius: 28,
-                  offset: const Offset(0, 12),
+                  blurRadius: 24,
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
@@ -92,24 +92,12 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
               children: [
                 Row(
                   children: [
-                    Container(
-                      width: 44,
-                      height: 44,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: palette.accent.withValues(alpha: 0.14),
-                        borderRadius: BorderRadius.circular(13),
-                        border: Border.all(
-                          color: palette.accent.withValues(alpha: 0.30),
-                        ),
-                      ),
-                      child: Icon(
-                        Icons.system_update_rounded,
-                        size: 22,
-                        color: palette.accent,
-                      ),
+                    Icon(
+                      Icons.system_update_rounded,
+                      size: 22,
+                      color: palette.textPrimary,
                     ),
-                    const SizedBox(width: 12),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -120,11 +108,9 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                                 : 'Pembaruan TERRA Tersedia',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              height: 1.2,
-                              fontWeight: FontWeight.w800,
-                              color: palette.textPrimary,
+                            style: TerraTypography.title(
+                              palette.textPrimary,
+                              size: 16.5,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -134,10 +120,10 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                             '(Build ${update.buildNumber})',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                              color: palette.accent,
+                            style: TerraTypography.monoLabel(
+                              palette.textSecondary,
+                              size: 11.5,
+                              weight: FontWeight.w600,
                             ),
                           ),
                         ],
@@ -146,7 +132,7 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                   ],
                 ),
                 const SizedBox(height: 14),
-                _ReleaseNotesBox(update: update, palette: palette, colors: colors),
+                _ReleaseNotesBox(update: update, palette: palette),
                 if (state.phase == AppUpdatePhase.downloading) ...[
                   const SizedBox(height: 14),
                   _DownloadProgressSection(state: state, palette: palette),
@@ -156,18 +142,14 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: colors.warningSoft,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: palette.warningText.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Text(
                       'Aktifkan izin "Instal aplikasi yang tidak dikenal" untuk TERRA agar pemasangan pembaruan dapat dilanjutkan.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: palette.textPrimary,
-                      ),
+                      style: TerraTypography.body(palette.textPrimary, size: 12),
                     ),
                   ),
                 ] else if (state.phase == AppUpdatePhase.installing) ...[
@@ -179,17 +161,16 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                         height: 16,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: palette.accent,
+                          color: palette.textPrimary,
                         ),
                       ),
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
                           'Membuka pemasang paket Android...',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: palette.textSecondary,
+                          style: TerraTypography.caption(
+                            palette.textSecondary,
+                            size: 12.5,
                           ),
                         ),
                       ),
@@ -202,18 +183,14 @@ class _AppUpdateDialogState extends ConsumerState<AppUpdateDialog>
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
                       color: colors.dangerSoft,
-                      borderRadius: BorderRadius.circular(14),
+                      borderRadius: BorderRadius.circular(10),
                       border: Border.all(
                         color: palette.danger.withValues(alpha: 0.35),
                       ),
                     ),
                     child: Text(
                       state.errorMessage!,
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.4,
-                        color: palette.dangerText,
-                      ),
+                      style: TerraTypography.body(palette.dangerText, size: 12),
                     ),
                   ),
                 ],
@@ -245,12 +222,10 @@ class _ReleaseNotesBox extends StatelessWidget {
   const _ReleaseNotesBox({
     required this.update,
     required this.palette,
-    required this.colors,
   });
 
   final AppUpdateInfo update;
   final TerraPalette palette;
-  final TerraDashboardColors colors;
 
   @override
   Widget build(BuildContext context) {
@@ -262,9 +237,9 @@ class _ReleaseNotesBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: colors.cardInner,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: colors.cardBorder),
+        color: palette.surfaceAlt,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: palette.line),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -272,10 +247,10 @@ class _ReleaseNotesBox extends StatelessWidget {
         children: [
           Text(
             'Yang baru di ${update.normalizedVersionLabel}:',
-            style: TextStyle(
-              fontSize: 11.5,
-              fontWeight: FontWeight.w700,
-              color: palette.textSecondary,
+            style: TerraTypography.monoLabel(
+              palette.textSecondary,
+              size: 11,
+              weight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 8),
@@ -286,21 +261,16 @@ class _ReleaseNotesBox extends StatelessWidget {
               children: [
                 Text(
                   '\u2022',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: palette.accent,
+                  style: TerraTypography.bodyStrong(
+                    palette.textMuted,
+                    size: 12,
                   ),
                 ),
                 const SizedBox(width: 7),
                 Expanded(
                   child: Text(
                     notes[i],
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.38,
-                      color: palette.textPrimary,
-                    ),
+                    style: TerraTypography.body(palette.textPrimary, size: 12.5),
                   ),
                 ),
               ],
@@ -341,18 +311,14 @@ class _DownloadProgressSection extends StatelessWidget {
           children: [
             Text(
               'Mengunduh pembaruan ($pct)',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
+              style: TerraTypography.caption(palette.textPrimary, size: 12),
             ),
             Text(
               sizeText,
-              style: TextStyle(
-                fontSize: 11,
-                color: palette.textMuted,
-                fontFeatures: const [FontFeature.tabularFigures()],
+              style: TerraTypography.monoLabel(
+                palette.textMuted,
+                size: 11,
+                weight: FontWeight.w500,
               ),
             ),
           ],
@@ -362,9 +328,9 @@ class _DownloadProgressSection extends StatelessWidget {
           borderRadius: BorderRadius.circular(999),
           child: LinearProgressIndicator(
             value: state.progress,
-            minHeight: 7,
-            backgroundColor: palette.dashboard.surfaceMuted,
-            valueColor: AlwaysStoppedAnimation<Color>(palette.accent),
+            minHeight: 6,
+            backgroundColor: palette.surfaceAlt,
+            valueColor: AlwaysStoppedAnimation<Color>(palette.textPrimary),
           ),
         ),
       ],
@@ -416,17 +382,17 @@ class _ActionButtons extends StatelessWidget {
                   ? null
                   : (needPerm ? onOpenPermission : onDownload),
               style: FilledButton.styleFrom(
-                backgroundColor: palette.accent,
-                foregroundColor: Theme.of(context).colorScheme.onPrimary,
+                backgroundColor: palette.ctaBackground,
+                foregroundColor: palette.ctaForeground,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
               child: Text(
                 primaryLabel,
-                style: const TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w700,
+                style: TerraTypography.bodyStrong(
+                  palette.ctaForeground,
+                  size: 13.5,
                 ),
               ),
             ),
@@ -440,14 +406,17 @@ class _ActionButtons extends StatelessWidget {
               onPressed: onResumeInstall,
               style: OutlinedButton.styleFrom(
                 foregroundColor: palette.textPrimary,
-                side: BorderSide(color: palette.dashboard.cardBorder),
+                side: BorderSide(color: palette.line),
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              child: const Text(
+              child: Text(
                 'Sudah Diizinkan, Pasang Sekarang',
-                style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                style: TerraTypography.caption(
+                  palette.textPrimary,
+                  size: 12.5,
+                ).copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           ),
@@ -455,18 +424,19 @@ class _ActionButtons extends StatelessWidget {
         if (!force && !isDownloading && !isInstalling) ...[
           const SizedBox(height: 6),
           SizedBox(
-            height: 42,
+            height: 44,
             child: TextButton(
               onPressed: onDismiss,
               style: TextButton.styleFrom(
                 foregroundColor: palette.textMuted,
                 shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(10),
                 ),
               ),
-              child: const Text(
+              child: Text(
                 'Nanti',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                style: TerraTypography.caption(palette.textMuted, size: 13)
+                    .copyWith(fontWeight: FontWeight.w600),
               ),
             ),
           ),

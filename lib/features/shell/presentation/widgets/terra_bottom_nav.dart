@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 
-/// Navigasi bawah Dashboard, Riwayat, Asisten, dan Tentang.
+/// Navigasi bawah monokrom ber-garis atas aktif (`2 px`) dengan label tab
+/// konsisten: Dashboard, Riwayat, Asisten, dan Tentang.
 class TerraBottomNavigationBar extends StatelessWidget {
   const TerraBottomNavigationBar({
     super.key,
@@ -19,23 +21,23 @@ class TerraBottomNavigationBar extends StatelessWidget {
   static const _items = [
     _NavItem(
       label: 'Dashboard',
-      icon: Icons.grid_view_outlined,
-      activeIcon: Icons.grid_view_rounded,
+      icon: Icons.sensors_outlined,
+      activeIcon: Icons.sensors_rounded,
     ),
     _NavItem(
       label: 'Riwayat',
-      icon: Icons.schedule_outlined,
-      activeIcon: Icons.schedule_rounded,
+      icon: Icons.timeline_outlined,
+      activeIcon: Icons.timeline_rounded,
     ),
     _NavItem(
       label: 'Asisten',
-      icon: Icons.forum_outlined,
-      activeIcon: Icons.forum_rounded,
+      icon: Icons.chat_bubble_outline_rounded,
+      activeIcon: Icons.chat_bubble_rounded,
     ),
     _NavItem(
       label: 'Tentang',
-      icon: Icons.info_outline_rounded,
-      activeIcon: Icons.info_rounded,
+      icon: Icons.tune_outlined,
+      activeIcon: Icons.tune_rounded,
     ),
   ];
 
@@ -52,7 +54,7 @@ class TerraBottomNavigationBar extends StatelessWidget {
       child: SafeArea(
         top: false,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
           child: Row(
             children: [
               for (var i = 0; i < _items.length; i++)
@@ -89,7 +91,7 @@ class _NavButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
-    final color = selected ? palette.accent : colors.navInactive;
+    final color = selected ? palette.textPrimary : colors.navInactive;
     final duration = TerraMotion.duration(context, TerraMotion.tab);
 
     return Semantics(
@@ -101,22 +103,25 @@ class _NavButton extends StatelessWidget {
           type: MaterialType.transparency,
           child: InkWell(
             onTap: onTap,
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(12),
             child: Padding(
-              padding: const EdgeInsets.symmetric(vertical: 3),
+              padding: const EdgeInsets.only(bottom: 4),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AnimatedContainer(
                     duration: duration,
                     curve: TerraMotion.curveOut,
-                    width: 54,
-                    height: 30,
-                    alignment: Alignment.center,
+                    width: selected ? 28 : 0,
+                    height: 2.2,
+                    margin: const EdgeInsets.only(bottom: 8),
                     decoration: BoxDecoration(
-                      color: selected ? colors.navActiveSurface : null,
-                      borderRadius: BorderRadius.circular(999),
+                      color: palette.textPrimary,
+                      borderRadius: BorderRadius.circular(99),
                     ),
+                  ),
+                  SizedBox(
+                    height: 24,
                     child: Stack(
                       clipBehavior: Clip.none,
                       alignment: Alignment.center,
@@ -129,16 +134,16 @@ class _NavButton extends StatelessWidget {
                         if (showBadge)
                           Positioned(
                             top: -2,
-                            right: -5,
+                            right: -7,
                             child: Container(
-                              width: 7,
-                              height: 7,
+                              width: 8,
+                              height: 8,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: palette.warning,
                                 border: Border.all(
                                   color: colors.navSurface,
-                                  width: 1.2,
+                                  width: 1.5,
                                 ),
                               ),
                             ),
@@ -151,11 +156,12 @@ class _NavButton extends StatelessWidget {
                     item.label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1,
-                      fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                      color: color,
+                    style: TerraTypography.caption(
+                      color,
+                      size: 11,
+                      height: 1.0,
+                    ).copyWith(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
                 ],

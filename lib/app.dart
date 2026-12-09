@@ -22,7 +22,7 @@ class TerraApp extends ConsumerWidget {
     super.key,
     this.startupError,
     this.bootstrapTask,
-    this.splashMinDuration = const Duration(milliseconds: 1800),
+    this.splashMinDuration = const Duration(milliseconds: 450),
   });
 
   /// Kesalahan inisialisasi Firebase, jika ada.

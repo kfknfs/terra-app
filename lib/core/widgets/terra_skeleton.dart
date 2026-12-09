@@ -1,27 +1,26 @@
 import 'package:flutter/material.dart';
 
-import '../../features/dashboard/presentation/widgets/dashboard_card.dart';
 import '../theme/terra_palette.dart';
 
-/// Kotak shimmer ringan dengan satu ticker yang berhenti otomatis saat
+/// Pengontrol shimmer tunggal (`InheritedNotifier`) agar seluruh kotak skeleton
+/// dalam satu subtree berbagi tepat 1 ticker dan langsung berhenti saat
 /// pengurangan gerak OS aktif.
-class TerraSkeletonBox extends StatefulWidget {
-  const TerraSkeletonBox({
-    super.key,
-    this.width,
-    required this.height,
-    this.borderRadius = 10,
-  });
+class TerraShimmerScope extends StatefulWidget {
+  const TerraShimmerScope({super.key, required this.child});
 
-  final double? width;
-  final double height;
-  final double borderRadius;
+  final Widget child;
+
+  static Animation<double>? maybeOf(BuildContext context) {
+    return context
+        .dependOnInheritedWidgetOfExactType<_TerraShimmerInherited>()
+        ?.notifier;
+  }
 
   @override
-  State<TerraSkeletonBox> createState() => _TerraSkeletonBoxState();
+  State<TerraShimmerScope> createState() => _TerraShimmerScopeState();
 }
 
-class _TerraSkeletonBoxState extends State<TerraSkeletonBox>
+class _TerraShimmerScopeState extends State<TerraShimmerScope>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
@@ -53,28 +52,65 @@ class _TerraSkeletonBoxState extends State<TerraSkeletonBox>
 
   @override
   Widget build(BuildContext context) {
+    return _TerraShimmerInherited(
+      notifier: _controller,
+      child: widget.child,
+    );
+  }
+}
+
+class _TerraShimmerInherited extends InheritedNotifier<AnimationController> {
+  const _TerraShimmerInherited({
+    required super.notifier,
+    required super.child,
+  });
+}
+
+/// Kotak placeholder shimmer ringan yang otomatis memakai ticker milik
+/// [TerraShimmerScope] terdekat (atau tampil statis bila di luar scope).
+class TerraSkeletonBox extends StatelessWidget {
+  const TerraSkeletonBox({
+    super.key,
+    this.width,
+    required this.height,
+    this.borderRadius = 8,
+  });
+
+  final double? width;
+  final double height;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
     final dark = palette.brightness == Brightness.dark;
-    final base = colors.surfaceMuted;
+    final base = palette.surfaceAlt;
     final highlight = Color.alphaBlend(
-      (dark ? Colors.white : palette.accent).withValues(
-        alpha: dark ? 0.08 : 0.10,
+      (dark ? Colors.white : palette.textPrimary).withValues(
+        alpha: dark ? 0.07 : 0.06,
       ),
       base,
     );
-    final radius = BorderRadius.circular(widget.borderRadius);
+    final radius = BorderRadius.circular(borderRadius);
+    final sharedAnimation = TerraShimmerScope.maybeOf(context);
+    final disable = MediaQuery.disableAnimationsOf(context);
+
+    if (sharedAnimation == null || disable) {
+      return Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(color: base, borderRadius: radius),
+      );
+    }
 
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final disable = MediaQuery.disableAnimationsOf(context);
-          final t = disable ? 0.5 : _controller.value;
-          final slide = -1.2 + 2.4 * t;
+        animation: sharedAnimation,
+        builder: (_, _) {
+          final slide = -1.2 + 2.4 * sharedAnimation.value;
           return Container(
-            width: widget.width,
-            height: widget.height,
+            width: width,
+            height: height,
             decoration: BoxDecoration(
               borderRadius: radius,
               gradient: LinearGradient(
@@ -90,47 +126,68 @@ class _TerraSkeletonBoxState extends State<TerraSkeletonBox>
   }
 }
 
-/// Placeholder shimmer 3 kartu riwayat saat data Firebase belum masuk.
+/// Placeholder shimmer daftar riwayat dengan 1 ticker bersama (`TerraShimmerScope`).
 class TerraHistorySkeletonList extends StatelessWidget {
   const TerraHistorySkeletonList({super.key});
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < 3; i++) ...[
-          if (i > 0) const SizedBox(height: 10),
-          const _HistorySkeletonCard(),
-        ],
-      ],
+    final palette = TerraPalette.of(context);
+
+    return TerraShimmerScope(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: palette.line),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var i = 0; i < 3; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, color: palette.line),
+              const _HistorySkeletonRow(),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
 
-class _HistorySkeletonCard extends StatelessWidget {
-  const _HistorySkeletonCard();
+class _HistorySkeletonRow extends StatelessWidget {
+  const _HistorySkeletonRow();
 
   @override
   Widget build(BuildContext context) {
-    return const DashboardCard(
-      padding: EdgeInsets.all(15),
+    return const Padding(
+      padding: EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              TerraSkeletonBox(width: 84, height: 15, borderRadius: 6),
+              TerraSkeletonBox(width: 82, height: 14, borderRadius: 4),
               SizedBox(width: 8),
-              TerraSkeletonBox(width: 58, height: 12, borderRadius: 6),
+              TerraSkeletonBox(width: 56, height: 12, borderRadius: 4),
               Spacer(),
-              TerraSkeletonBox(width: 68, height: 22, borderRadius: 999),
+              TerraSkeletonBox(width: 72, height: 22, borderRadius: 6),
             ],
           ),
           SizedBox(height: 10),
-          TerraSkeletonBox(width: 156, height: 12, borderRadius: 6),
+          TerraSkeletonBox(width: 148, height: 12, borderRadius: 4),
           SizedBox(height: 12),
-          TerraSkeletonBox(height: 46, borderRadius: 14),
+          Row(
+            children: [
+              Expanded(child: TerraSkeletonBox(height: 30, borderRadius: 6)),
+              SizedBox(width: 10),
+              Expanded(child: TerraSkeletonBox(height: 30, borderRadius: 6)),
+              SizedBox(width: 10),
+              Expanded(child: TerraSkeletonBox(height: 30, borderRadius: 6)),
+              SizedBox(width: 10),
+              Expanded(child: TerraSkeletonBox(height: 30, borderRadius: 6)),
+            ],
+          ),
         ],
       ),
     );
