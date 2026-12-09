@@ -14,6 +14,9 @@ import 'package:terra/features/dashboard/presentation/widgets/dashboard_metric_g
 import 'package:terra/features/dashboard/presentation/widgets/terra_slope_clinometer.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
+import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 import 'package:terra/features/shell/presentation/main_shell.dart';
 
 import '../../support/dashboard_fixtures.dart';
@@ -276,6 +279,12 @@ void main() {
           dashboardRepositoryProvider.overrideWithValue(repository),
           historyRepositoryProvider.overrideWithValue(historyRepository),
           clockProvider.overrideWithValue(() => dashboardTestNow),
+          alarmSoundGatewayProvider.overrideWithValue(
+            const NoopAlarmSoundGateway(),
+          ),
+          warningSoundStorageProvider.overrideWithValue(
+            InMemoryWarningSoundStorage(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,

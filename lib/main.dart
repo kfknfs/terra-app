@@ -12,11 +12,13 @@ import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
 import 'features/notifications/providers/notification_providers.dart';
+import 'features/notifications/providers/warning_sound_provider.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
+  WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
   AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
   BackgroundSetupPromptStorage bgPromptStorage =
       InMemoryBackgroundSetupPromptStorage();
@@ -24,6 +26,7 @@ Future<void> main() async {
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
+    warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
     aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
     bgPromptStorage = SharedPreferencesBackgroundSetupPromptStorage(preferences);
   } on Object catch (error) {
@@ -33,6 +36,8 @@ Future<void> main() async {
   final BackgroundMonitorGateway backgroundMonitorGateway = AppConfig.useMock
       ? const NoopBackgroundMonitorGateway()
       : AndroidBackgroundMonitorGateway();
+  // Notifikasi tray memakai channel terpisah, menahan suara ganda saat pop-up
+  // in-app terlihat, dan ditahan saat layanan latar sudah memposting alarm.
   final notificationGateway = FlutterLocalNotificationGateway(
     shouldSuppressDisplay: () {
       if (AppConfig.useMock ||
@@ -48,6 +53,7 @@ Future<void> main() async {
     ProviderScope(
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
+        warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
         aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
         backgroundSetupPromptStorageProvider.overrideWithValue(bgPromptStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),

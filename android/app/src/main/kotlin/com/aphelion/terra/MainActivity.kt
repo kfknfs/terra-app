@@ -39,6 +39,8 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         TerraMonitorService.isAppForeground = true
+        // Flutter menangani notifikasi status saat aplikasi kembali ke depan.
+        TerraMonitorService.cancelStatusAlerts(this)
         TerraEmergencyOverlay.dismiss(this)
     }
 
@@ -80,6 +82,10 @@ class MainActivity : FlutterActivity() {
                     val payload = pendingEmergencyAlarm
                     pendingEmergencyAlarm = null
                     result.success(payload)
+                }
+
+                "repostCurrentAlert" -> {
+                    result.success(TerraMonitorService.repostCurrentAlert(this))
                 }
 
                 "clearLockScreenFlags" -> {

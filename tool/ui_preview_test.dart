@@ -28,10 +28,12 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/data/mock_history_repository.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
 import 'package:terra/features/updater/domain/app_update_info.dart';
 import 'package:terra/features/updater/presentation/app_update_dialog.dart';
@@ -307,6 +309,12 @@ Widget _shellPreviewApp({
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,
         ),
+      alarmSoundGatewayProvider.overrideWithValue(
+        const NoopAlarmSoundGateway(),
+      ),
+      warningSoundStorageProvider.overrideWithValue(
+        InMemoryWarningSoundStorage(),
+      ),
       if (aiGateway != null) terraAiGatewayProvider.overrideWithValue(aiGateway),
       if (aiInitialState != null)
         aiAgentControllerProvider.overrideWith(

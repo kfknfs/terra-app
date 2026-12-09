@@ -9,11 +9,13 @@ import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/domain/local_notification_gateway.dart';
 import 'package:terra/features/notifications/domain/status_alert_tracker.dart';
 import 'package:terra/features/notifications/presentation/status_alarm_dialog.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 import 'package:terra/features/shell/presentation/main_shell.dart';
 
 import '../../../support/dashboard_fixtures.dart';
@@ -34,10 +36,22 @@ class FakeLocalNotificationGateway implements LocalNotificationGateway {
 
   int initializeCount = 0;
   int requestPermissionCount = 0;
+  int cancelStatusAlertsCount = 0;
+  bool inAppAlarmVisible = false;
   final List<StatusAlertNotification> alerts = [];
 
   @override
   Stream<String?> get onNotificationTap => _tapController.stream;
+
+  @override
+  void setInAppAlarmVisible(bool visible) {
+    inAppAlarmVisible = visible;
+  }
+
+  @override
+  Future<void> cancelStatusAlerts() async {
+    cancelStatusAlertsCount++;
+  }
 
   void emitTap(String? payload) {
     if (!_tapController.isClosed) {
@@ -98,6 +112,7 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   int startCount = 0;
   int stopCount = 0;
   int clearLockScreenFlagsCount = 0;
+  int repostCurrentAlertCount = 0;
   late BackgroundMonitorStatus _currentStatus = initialStatus;
 
   @override
@@ -145,6 +160,11 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
     }
     _pendingConsumed = true;
     return pendingEmergencyAlarm;
+  }
+
+  @override
+  Future<void> repostCurrentAlert() async {
+    repostCurrentAlertCount++;
   }
 
   @override
@@ -303,6 +323,12 @@ void main() {
           historyRepositoryProvider.overrideWithValue(historyRepo),
           clockProvider.overrideWithValue(() => now),
           localNotificationGatewayProvider.overrideWithValue(gateway),
+          alarmSoundGatewayProvider.overrideWithValue(
+            const NoopAlarmSoundGateway(),
+          ),
+          warningSoundStorageProvider.overrideWithValue(
+            InMemoryWarningSoundStorage(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -603,6 +629,12 @@ void main() {
           clockProvider.overrideWithValue(() => now),
           localNotificationGatewayProvider.overrideWithValue(gateway),
           backgroundMonitorGatewayProvider.overrideWithValue(bgGateway),
+          alarmSoundGatewayProvider.overrideWithValue(
+            const NoopAlarmSoundGateway(),
+          ),
+          warningSoundStorageProvider.overrideWithValue(
+            InMemoryWarningSoundStorage(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,

@@ -117,6 +117,14 @@ abstract interface class BackgroundMonitorGateway {
   Future<void> stopMonitoring({bool persistDisable = false});
   Future<BackgroundMonitorStatus> getStatus();
   Future<Map<String, Object?>?> consumePendingEmergencyAlarm();
+
+  /// Meminta layanan latar memposting ulang notifikasi untuk status
+  /// WASPADA/BAHAYA yang sedang aktif tanpa menunggu transisi status baru.
+  ///
+  /// Dipakai saat aplikasi masuk ke latar dengan pop-up yang belum ditanggapi
+  /// agar peringatan tidak hilang bersama suara in-app yang dihentikan.
+  Future<void> repostCurrentAlert();
+
   Future<void> clearLockScreenFlags();
   Future<void> openOverlaySettings();
   Future<void> openFullScreenIntentSettings();
@@ -153,6 +161,9 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<Map<String, Object?>?> consumePendingEmergencyAlarm() async => null;
+
+  @override
+  Future<void> repostCurrentAlert() async {}
 
   @override
   Future<void> clearLockScreenFlags() async {}

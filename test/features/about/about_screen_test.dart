@@ -10,6 +10,7 @@ import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
+import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/updater/domain/app_update_gateway.dart';
@@ -69,6 +70,9 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<Map<String, Object?>?> consumePendingEmergencyAlarm() async => null;
+
+  @override
+  Future<void> repostCurrentAlert() async {}
 
   @override
   Future<void> clearLockScreenFlags() async {}
@@ -133,6 +137,9 @@ void main() {
           authRepositoryProvider.overrideWithValue(authRepo),
           clockProvider.overrideWithValue(() => now),
           backgroundMonitorGatewayProvider.overrideWithValue(bgGateway),
+          alarmSoundGatewayProvider.overrideWithValue(
+            const NoopAlarmSoundGateway(),
+          ),
         ],
         child: MaterialApp(
           theme: AppTheme.dark,
@@ -159,9 +166,9 @@ void main() {
     await tester.pump();
     expect(bgGateway.overlaySettingsCalls, 1);
 
-    await tester.ensureVisible(find.byType(Switch));
+    await tester.ensureVisible(find.byType(Switch).first);
     await tester.pump();
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
     expect(bgGateway.stopCalls, 1);

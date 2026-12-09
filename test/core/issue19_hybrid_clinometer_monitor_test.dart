@@ -65,6 +65,9 @@ class _Issue19BgGateway implements BackgroundMonitorGateway {
   Future<Map<String, Object?>?> consumePendingEmergencyAlarm() async => null;
 
   @override
+  Future<void> repostCurrentAlert() async {}
+
+  @override
   Future<void> clearLockScreenFlags() async {}
 
   @override
