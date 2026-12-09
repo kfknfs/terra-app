@@ -1,8 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Skala tipografi instrumen TERRA memakai IBM Plex Sans (UI) dan
-/// JetBrains Mono (`tabular-nums`) untuk seluruh angka telemetri, waktu,
-/// latensi, serta ambang kalibrasi.
+/// Skala tipografi hybrid TERRA: IBM Plex Sans untuk seluruh label UI yang
+/// nyaman dibaca, serta JetBrains Mono (`tabular-nums`) khusus pada angka
+/// telemetri, waktu, latensi, dan ambang kalibrasi.
 abstract final class TerraTypography {
   static const String sansFamily = 'IBMPlexSans';
   static const String monoFamily = 'JetBrainsMono';
@@ -67,13 +67,12 @@ abstract final class TerraTypography {
       );
 
   static TextStyle eyebrow(Color color, {double size = 11}) => TextStyle(
-    fontFamily: monoFamily,
+    fontFamily: sansFamily,
     fontSize: size,
     height: 1.2,
     fontWeight: FontWeight.w600,
-    letterSpacing: 0.7,
+    letterSpacing: 0.5,
     color: color,
-    fontFeatures: tabular,
   );
 
   static TextStyle monoHero(Color color, {double size = 28}) => TextStyle(
@@ -114,11 +113,11 @@ abstract final class TerraTypography {
     double size = 11,
     FontWeight weight = FontWeight.w600,
   }) => TextStyle(
-    fontFamily: monoFamily,
+    fontFamily: sansFamily,
     fontSize: size,
     height: 1.15,
     fontWeight: weight,
-    letterSpacing: 0.35,
+    letterSpacing: 0.15,
     color: color,
     fontFeatures: tabular,
   );

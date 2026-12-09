@@ -13,10 +13,10 @@ import '../dashboard_style.dart';
 
 /// Instrumen utama TERRA: Penampang Lintang Klinometer Lereng Real-Time.
 ///
-/// Menampilkan bidang lereng miring sesuai bacaan sensor ADXL345, tinggi muka
-/// air tanah (`moisture %`), tanda getaran (`vibrationGrams`), serta garis
-/// ambang ML ESP32 dinamis (`3°` WASPADA; `14°` BAHAYA saat tanah `BASAH` vs
-/// `16°` saat `LEMBAP`/`KERING`).
+/// Menampilkan animasi vektor penampang lapisan tanah, vegetasi tipis, tiang
+/// sensor Node-01, kedalaman kelembapan air tanah, retakan saat waspada/bahaya,
+/// serta busur kalibrasi ML ESP32 (`3°` WASPADA; `14°` BAHAYA saat tanah
+/// `BASAH` vs `16°` saat `LEMBAP`/`KERING`).
 class TerraSlopeClinometer extends StatelessWidget {
   const TerraSlopeClinometer({
     super.key,
@@ -38,6 +38,7 @@ class TerraSlopeClinometer extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
+    final isDark = palette.brightness == Brightness.dark;
     final isLive = condition.isLive;
     final isWaiting = condition.isWaiting;
     final effectiveTilt = isWaiting ? null : telemetry?.effectiveTilt;
@@ -57,108 +58,129 @@ class TerraSlopeClinometer extends StatelessWidget {
         ? 'BAHAYA >= ${formatAngle(dangerDeg)} (Basah)'
         : 'BAHAYA >= ${formatAngle(dangerDeg)}';
 
+    Widget paintStage(double tiltDeg, double moisturePct) {
+      return CustomPaint(
+        painter: _SlopeClinometerPainter(
+          tiltDegrees: tiltDeg,
+          moisturePercent: moisturePct,
+          vibrationGrams: vibTarget,
+          dangerThresholdDeg: dangerDeg,
+          condition: condition,
+          isDark: isDark,
+          isLive: isLive,
+          hasReading: effectiveTilt != null,
+          accent: accent,
+          warningColor: palette.warning,
+          warningTextColor: palette.warningText,
+          dangerColor: palette.danger,
+          dangerTextColor: palette.dangerText,
+          moistureColor: colors.chartMoisture,
+          lineColor: palette.line,
+          surfaceColor: palette.surface,
+          inkColor: palette.textPrimary,
+          mutedColor: palette.textMuted,
+        ),
+      );
+    }
+
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 12, 12, 10),
+      clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: palette.surfaceAlt,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: palette.line),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
         children: [
-          Expanded(
-            child: SizedBox(
-              height: 92,
-              child: RepaintBoundary(
-                child: duration == Duration.zero
-                    ? CustomPaint(
-                        painter: _SlopeClinometerPainter(
-                          tiltDegrees: tiltTarget,
-                          moisturePercent: moistureTarget,
-                          vibrationGrams: vibTarget,
-                          dangerThresholdDeg: dangerDeg,
-                          isLive: isLive,
-                          hasReading: effectiveTilt != null,
-                          accent: accent,
-                          warningColor: palette.warningText,
-                          dangerColor: palette.dangerText,
-                          moistureColor: colors.chartMoisture,
-                          lineColor: palette.line,
-                          inkColor: palette.textPrimary,
-                          mutedColor: palette.textMuted,
-                        ),
-                      )
-                    : TweenAnimationBuilder<double>(
-                        tween: Tween<double>(end: tiltTarget),
-                        duration: duration,
-                        curve: TerraMotion.curveOut,
-                        builder: (_, animTilt, _) {
-                          return CustomPaint(
-                            painter: _SlopeClinometerPainter(
-                              tiltDegrees: animTilt,
-                              moisturePercent: moistureTarget,
-                              vibrationGrams: vibTarget,
-                              dangerThresholdDeg: dangerDeg,
-                              isLive: isLive,
-                              hasReading: effectiveTilt != null,
-                              accent: accent,
-                              warningColor: palette.warningText,
-                              dangerColor: palette.dangerText,
-                              moistureColor: colors.chartMoisture,
-                              lineColor: palette.line,
-                              inkColor: palette.textPrimary,
-                              mutedColor: palette.textMuted,
-                            ),
-                          );
-                        },
-                      ),
-              ),
+          SizedBox(
+            height: 112,
+            width: double.infinity,
+            child: RepaintBoundary(
+              child: duration == Duration.zero
+                  ? paintStage(tiltTarget, moistureTarget)
+                  : TweenAnimationBuilder<double>(
+                      tween: Tween<double>(end: tiltTarget),
+                      duration: duration,
+                      curve: TerraMotion.curveOut,
+                      builder: (_, animTilt, _) {
+                        return TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: moistureTarget),
+                          duration: duration,
+                          curve: TerraMotion.curveOut,
+                          builder: (_, animMoisture, _) {
+                            return paintStage(animTilt, animMoisture);
+                          },
+                        );
+                      },
+                    ),
             ),
           ),
-          Container(
-            width: 1,
-            height: 76,
-            margin: const EdgeInsets.symmetric(horizontal: 12),
-            color: palette.line,
-          ),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 96, maxWidth: 126),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
+          Divider(height: 1, thickness: 1, color: palette.line),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
-                Text(
-                  'SUDUT LERENG',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TerraTypography.monoLabel(
-                    palette.textMuted,
-                    size: 10.5,
-                    weight: FontWeight.w600,
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'SUDUT LERENG',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TerraTypography.eyebrow(
+                          palette.textMuted,
+                          size: 10,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        angleLabel,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TerraTypography.monoHero(
+                          isLive ? palette.textPrimary : palette.textSecondary,
+                          size: 20,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  angleLabel,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TerraTypography.monoHero(
-                    isLive ? palette.textPrimary : palette.textSecondary,
-                    size: 26,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  thresholdNote,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TerraTypography.monoLabel(
-                    soilZone == TerraSoilZone.basah
-                        ? palette.warningText
-                        : palette.textMuted,
-                    size: 10.5,
-                    weight: FontWeight.w600,
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        thresholdNote,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TerraTypography.monoLabel(
+                          soilZone == TerraSoilZone.basah
+                              ? palette.warningText
+                              : palette.textSecondary,
+                          size: 10.5,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'WASPADA >= ${formatAngle(ThresholdConfig.tiltWaspada)}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.right,
+                        style: TerraTypography.monoLabel(
+                          palette.textMuted,
+                          size: 10,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -176,13 +198,18 @@ class _SlopeClinometerPainter extends CustomPainter {
     required this.moisturePercent,
     required this.vibrationGrams,
     required this.dangerThresholdDeg,
+    required this.condition,
+    required this.isDark,
     required this.isLive,
     required this.hasReading,
     required this.accent,
     required this.warningColor,
+    required this.warningTextColor,
     required this.dangerColor,
+    required this.dangerTextColor,
     required this.moistureColor,
     required this.lineColor,
+    required this.surfaceColor,
     required this.inkColor,
     required this.mutedColor,
   });
@@ -191,13 +218,18 @@ class _SlopeClinometerPainter extends CustomPainter {
   final double moisturePercent;
   final double vibrationGrams;
   final double dangerThresholdDeg;
+  final DashboardCondition condition;
+  final bool isDark;
   final bool isLive;
   final bool hasReading;
   final Color accent;
   final Color warningColor;
+  final Color warningTextColor;
   final Color dangerColor;
+  final Color dangerTextColor;
   final Color moistureColor;
   final Color lineColor;
+  final Color surfaceColor;
   final Color inkColor;
   final Color mutedColor;
 
@@ -207,29 +239,230 @@ class _SlopeClinometerPainter extends CustomPainter {
       return;
     }
 
-    final pivot = Offset(12, size.height - 14);
-    final armLen = math
-        .min(size.width - 46, size.height * 1.38)
-        .clamp(50.0, 120.0);
-    final arcRadius = armLen + 3.0;
+    const maxVisualDeg = 32.0;
+    const maxVisualRad = maxVisualDeg * math.pi / 180.0;
+    final visualDeg = hasReading ? tiltDegrees.clamp(0.0, maxVisualDeg) : 0.0;
+    final rad = visualDeg * math.pi / 180.0;
 
-    // 1. Garis datum horizontal 0 derajat (putus-putus).
-    final datumPaint = Paint()
-      ..color = mutedColor.withValues(alpha: 0.45)
-      ..strokeWidth = 1.0;
+    final pivot = Offset(18, size.height - 22);
+    final rampLen = math.min(size.width * 0.36, 102.0).clamp(72.0, 102.0);
+    final crest = Offset(
+      pivot.dx + math.cos(rad) * rampLen,
+      pivot.dy - math.sin(rad) * rampLen,
+    );
+    final arcRadius = (rampLen + 4.0).clamp(76.0, 106.0);
+
+    // 1. Latar langit halus sesuai status tanpa gradien neon mencolok.
+    if (isLive) {
+      final skyTint = switch (condition) {
+        DashboardCondition.aman => accent.withValues(alpha: isDark ? 0.09 : 0.06),
+        DashboardCondition.waspada =>
+          warningColor.withValues(alpha: isDark ? 0.11 : 0.08),
+        DashboardCondition.bahaya =>
+          dangerColor.withValues(alpha: isDark ? 0.13 : 0.08),
+        _ => Colors.transparent,
+      };
+      if (skyTint != Colors.transparent) {
+        final skyRect = Offset.zero & size;
+        canvas.drawRect(
+          skyRect,
+          Paint()
+            ..shader = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Colors.transparent, skyTint],
+            ).createShader(skyRect),
+        );
+      }
+    }
+
+    // 2. Penampang tanah berlapis mengikuti sudut miring aktual lereng.
+    final terrainPolygon = Path()
+      ..moveTo(0, pivot.dy)
+      ..lineTo(pivot.dx, pivot.dy)
+      ..lineTo(crest.dx, crest.dy)
+      ..lineTo(size.width, crest.dy)
+      ..lineTo(size.width, size.height)
+      ..lineTo(0, size.height)
+      ..close();
+
+    final subsoilColor = !isLive
+        ? (isDark ? const Color(0xFF1E293B) : const Color(0xFFCBD5E1))
+        : (isDark ? const Color(0xFF3E2D24) : const Color(0xFF9C7254));
+    final topsoilColor = !isLive
+        ? (isDark ? const Color(0xFF283548) : const Color(0xFFDCE3ED))
+        : (isDark ? const Color(0xFF563E30) : const Color(0xFFB78A68));
+    final crustColor = !isLive
+        ? (isDark ? const Color(0xFF475569) : const Color(0xFF94A3B8))
+        : switch (condition) {
+            DashboardCondition.aman =>
+              isDark ? const Color(0xFF10B981) : const Color(0xFF15803D),
+            DashboardCondition.waspada =>
+              isDark ? const Color(0xFF84A93C) : const Color(0xFF65A30D),
+            DashboardCondition.bahaya =>
+              isDark ? const Color(0xFFD97706) : const Color(0xFFB45309),
+            _ => mutedColor,
+          };
+
+    canvas.save();
+    canvas.clipPath(terrainPolygon);
+
+    // Lapisan tanah dasar (subsoil) + lapisan atas (topsoil).
+    canvas.drawRect(Offset.zero & size, Paint()..color = subsoilColor);
+    final topsoilStrip = Path()
+      ..moveTo(0, pivot.dy)
+      ..lineTo(pivot.dx, pivot.dy)
+      ..lineTo(crest.dx, crest.dy)
+      ..lineTo(size.width, crest.dy)
+      ..lineTo(size.width, crest.dy + 13)
+      ..lineTo(crest.dx, crest.dy + 13)
+      ..lineTo(pivot.dx, pivot.dy + 12)
+      ..lineTo(0, pivot.dy + 12)
+      ..close();
+    canvas.drawPath(topsoilStrip, Paint()..color = topsoilColor);
+
+    // Muka air tanah dari bacaan kelembapan (%) naik dari dasar penampang.
+    if (hasReading && moisturePercent > 2.0) {
+      final waterFrac = (moisturePercent / 100.0).clamp(0.0, 1.0);
+      final topMostY = math.min(pivot.dy, crest.dy + 4.0);
+      final waterY =
+          size.height - (size.height - topMostY) * (waterFrac * 0.78);
+      canvas.drawRect(
+        Rect.fromLTRB(0, waterY, size.width, size.height),
+        Paint()..color = moistureColor.withValues(alpha: isLive ? 0.28 : 0.14),
+      );
+      _drawDashedLine(
+        canvas,
+        Offset(0, waterY),
+        Offset(size.width, waterY),
+        Paint()
+          ..color = moistureColor.withValues(alpha: isLive ? 0.80 : 0.35)
+          ..strokeWidth = 1.2,
+        dash: 5,
+        gap: 3,
+      );
+    }
+
+    // Garis vegetasi/rumput atas (4.5 px).
+    final grassPath = Path()
+      ..moveTo(0, pivot.dy)
+      ..lineTo(pivot.dx, pivot.dy)
+      ..lineTo(crest.dx, crest.dy)
+      ..lineTo(size.width, crest.dy)
+      ..lineTo(size.width, crest.dy + 4.5)
+      ..lineTo(crest.dx, crest.dy + 4.5)
+      ..lineTo(pivot.dx, pivot.dy + 4.5)
+      ..lineTo(0, pivot.dy + 4.5)
+      ..close();
+    canvas.drawPath(grassPath, Paint()..color = crustColor);
+
+    // Retakan tanah halus saat WASPADA atau BAHAYA.
+    if (isLive &&
+        (condition == DashboardCondition.waspada ||
+            condition == DashboardCondition.bahaya)) {
+      final isDanger = condition == DashboardCondition.bahaya;
+      final crackColor = (isDanger ? dangerColor : warningColor).withValues(
+        alpha: 0.75,
+      );
+      final crackPaint = Paint()
+        ..color = crackColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = isDanger ? 1.5 : 1.15
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+
+      final crackAnchorX = crest.dx + 18.0;
+      final crackAnchorY = crest.dy + 4.0;
+      final crack1 = Path()
+        ..moveTo(crackAnchorX, crackAnchorY)
+        ..lineTo(crackAnchorX - 4, crackAnchorY + 8)
+        ..lineTo(crackAnchorX + 2, crackAnchorY + 15)
+        ..lineTo(crackAnchorX - 3, crackAnchorY + 23);
+      canvas.drawPath(crack1, crackPaint);
+
+      final crack2Y = pivot.dy + (crest.dy - pivot.dy) * 0.80;
+      final crack2 = Path()
+        ..moveTo(crest.dx - 16, crack2Y + 5)
+        ..lineTo(crest.dx - 21, crack2Y + 13)
+        ..lineTo(crest.dx - 15, crack2Y + 20);
+      canvas.drawPath(crack2, crackPaint);
+
+      // Panah arah geser tanah & partikel batu saat kondisi BAHAYA.
+      if (isDanger) {
+        final midSlope = Offset.lerp(pivot, crest, 0.56)!;
+        final slipEnd = midSlope + Offset(-math.cos(rad) * 20, math.sin(rad) * 20 + 10);
+        final slipStart = midSlope + const Offset(2, 10);
+        canvas.drawLine(slipStart, slipEnd, crackPaint..strokeWidth = 1.6);
+        final headDir = (slipEnd - slipStart);
+        final headLen = headDir.distance;
+        if (headLen > 0) {
+          final ux = headDir.dx / headLen;
+          final uy = headDir.dy / headLen;
+          canvas.drawLine(
+            slipEnd,
+            Offset(slipEnd.dx - ux * 5 - uy * 3.5, slipEnd.dy - uy * 5 + ux * 3.5),
+            crackPaint,
+          );
+          canvas.drawLine(
+            slipEnd,
+            Offset(slipEnd.dx - ux * 5 + uy * 3.5, slipEnd.dy - uy * 5 - ux * 3.5),
+            crackPaint,
+          );
+        }
+      }
+    }
+
+    canvas.restore();
+
+    // Partikel longsor kecil di kaki lereng saat BAHAYA atau getaran tinggi.
+    if (isLive &&
+        (condition == DashboardCondition.bahaya || vibrationGrams >= 0.15)) {
+      final pebbleColor = isDark
+          ? const Color(0xFFB8C5DF)
+          : const Color(0xFF475569);
+      canvas.drawCircle(Offset(pivot.dx + 10, pivot.dy - 2), 2.2, Paint()..color = pebbleColor);
+      canvas.drawCircle(Offset(pivot.dx + 17, pivot.dy - 1.5), 1.6, Paint()..color = pebbleColor);
+    }
+
+    // 3. Elemen minimal di atas puncak lereng (tiang sensor Node-01 & pohon kecil).
+    final nodeX = (crest.dx + (size.width - crest.dx) * 0.42).clamp(
+      crest.dx + 16,
+      size.width - 28,
+    );
+    _drawSensorNode(canvas, Offset(nodeX, crest.dy));
+
+    if (size.width - nodeX > 46) {
+      final treeX = (nodeX + (size.width - nodeX) * 0.55).clamp(
+        nodeX + 24,
+        size.width - 14,
+      );
+      _drawMinimalTree(canvas, Offset(treeX, crest.dy));
+    }
+
+    // 4. Garis datum horizontal 0 derajat (putus-putus).
     _drawDashedLine(
       canvas,
       pivot,
-      Offset(pivot.dx + armLen, pivot.dy),
-      datumPaint,
+      Offset(pivot.dx + arcRadius, pivot.dy),
+      Paint()
+        ..color = mutedColor.withValues(alpha: 0.65)
+        ..strokeWidth = 1.1,
       dash: 4,
       gap: 3,
     );
 
-    // 2. Busur skala kalibrasi 0..30 derajat.
+    // 5. Busur protractor kalibrasi 0..32 derajat dan sektor sudut aktif.
     final arcRect = Rect.fromCircle(center: pivot, radius: arcRadius);
-    const maxVisualDeg = 32.0;
-    const maxVisualRad = maxVisualDeg * math.pi / 180.0;
+    if (hasReading && rad > 0.005) {
+      canvas.drawArc(
+        arcRect,
+        -rad,
+        rad,
+        true,
+        Paint()..color = (isLive ? accent : mutedColor).withValues(alpha: 0.15),
+      );
+    }
+
     canvas.drawArc(
       arcRect,
       -maxVisualRad,
@@ -238,135 +471,190 @@ class _SlopeClinometerPainter extends CustomPainter {
       Paint()
         ..color = lineColor
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4,
+        ..strokeWidth = 1.5,
     );
 
-    // 3. Tanda ambang WASPADA (3°) dan BAHAYA dinamis (14°/16°).
-    _drawThresholdTick(
-      canvas,
-      size,
-      pivot,
-      arcRadius,
-      ThresholdConfig.tiltWaspada,
-      warningColor,
-      '3°',
-    );
-    _drawThresholdTick(
-      canvas,
-      size,
-      pivot,
-      arcRadius,
-      dangerThresholdDeg,
-      dangerColor,
-      '${dangerThresholdDeg.round()}°',
-    );
-
-    // 4. Penampang tanah miring & muka air bawah permukaan (moisture %).
-    final visualDeg = hasReading ? tiltDegrees.clamp(0.0, maxVisualDeg) : 0.0;
-    final rad = visualDeg * math.pi / 180.0;
-    final slopeEnd = Offset(
-      pivot.dx + math.cos(rad) * armLen,
-      pivot.dy - math.sin(rad) * armLen,
-    );
-
-    if (hasReading) {
-      final wedge = Path()
-        ..moveTo(pivot.dx, pivot.dy)
-        ..lineTo(slopeEnd.dx, slopeEnd.dy)
-        ..lineTo(slopeEnd.dx, pivot.dy)
-        ..close();
-
-      canvas.drawPath(
-        wedge,
-        Paint()..color = accent.withValues(alpha: isLive ? 0.14 : 0.07),
+    // Tick minor setiap 10 derajat untuk orientasi visual cepat.
+    for (final deg in const [10.0, 20.0, 30.0]) {
+      final tickRad = deg * math.pi / 180.0;
+      canvas.drawLine(
+        Offset(
+          pivot.dx + math.cos(tickRad) * (arcRadius - 3),
+          pivot.dy - math.sin(tickRad) * (arcRadius - 3),
+        ),
+        Offset(
+          pivot.dx + math.cos(tickRad) * (arcRadius + 2.5),
+          pivot.dy - math.sin(tickRad) * (arcRadius + 2.5),
+        ),
+        Paint()
+          ..color = mutedColor.withValues(alpha: 0.55)
+          ..strokeWidth = 1.0,
       );
-
-      // Lapisan kelembapan tanah naik dari dasar penampang sesuai moisture %.
-      final waterFrac = (moisturePercent / 100.0).clamp(0.0, 1.0);
-      if (waterFrac > 0.02 && visualDeg > 0.6) {
-        final wedgeTopY = slopeEnd.dy;
-        final waterY = pivot.dy - (pivot.dy - wedgeTopY) * waterFrac;
-        canvas.save();
-        canvas.clipPath(wedge);
-        canvas.drawRect(
-          Rect.fromLTRB(pivot.dx, waterY, slopeEnd.dx, pivot.dy),
-          Paint()..color = moistureColor.withValues(alpha: isLive ? 0.24 : 0.12),
-        );
-        canvas.drawLine(
-          Offset(pivot.dx, waterY),
-          Offset(slopeEnd.dx, waterY),
-          Paint()
-            ..color = moistureColor.withValues(alpha: isLive ? 0.72 : 0.35)
-            ..strokeWidth = 1.2,
-        );
-        canvas.restore();
-      }
     }
 
-    // 5. Garis bidang miring aktif (solid saat live, putus-putus saat stale/offline).
+    // Garis bidang miring aktif & sektor sudut aktif pada busur.
     final slopePaint = Paint()
       ..color = isLive ? accent : mutedColor
       ..strokeWidth = 2.4
       ..strokeCap = StrokeCap.round;
 
     if (isLive && hasReading) {
-      canvas.drawLine(pivot, slopeEnd, slopePaint);
-      // Tanda micro-tremor bila getaran terdeteksi (>= 0.05 g).
-      if (vibrationGrams >= 0.05) {
-        final mid = Offset.lerp(pivot, slopeEnd, 0.55)!;
-        final amp = (vibrationGrams * 10).clamp(2.0, 6.0);
-        final pulse = Path()
-          ..moveTo(mid.dx - 7, mid.dy - 5)
-          ..lineTo(mid.dx - 3, mid.dy - 5 - amp)
-          ..lineTo(mid.dx + 1, mid.dy - 5 + amp * 0.6)
-          ..lineTo(mid.dx + 5, mid.dy - 5);
-        canvas.drawPath(
-          pulse,
-          Paint()
-            ..color = accent.withValues(alpha: 0.9)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.5
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round,
-        );
-      }
+      canvas.drawLine(pivot, crest, slopePaint);
+      canvas.drawArc(
+        arcRect,
+        -rad,
+        rad,
+        false,
+        Paint()
+          ..color = accent
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round,
+      );
     } else {
-      _drawDashedLine(canvas, pivot, slopeEnd, slopePaint, dash: 5, gap: 4);
+      _drawDashedLine(canvas, pivot, crest, slopePaint, dash: 5, gap: 4);
     }
 
-    // Titik tumpu & ujung vektor.
-    canvas.drawCircle(pivot, 3.2, Paint()..color = inkColor);
+    // Titik tumpu & titik puncak lereng.
+    canvas.drawCircle(pivot, 3.4, Paint()..color = inkColor);
     canvas.drawCircle(
-      slopeEnd,
-      3.4,
+      crest,
+      3.5,
       Paint()..color = isLive ? accent : mutedColor,
+    );
+
+    // 6. Penanda ambang ML ESP32: WASPADA (3 deg) & BAHAYA dinamis (14/16 deg).
+    _drawThresholdTick(
+      canvas: canvas,
+      size: size,
+      pivot: pivot,
+      radius: arcRadius,
+      deg: ThresholdConfig.tiltWaspada,
+      tickColor: warningColor,
+      textColor: warningTextColor,
+      label: '3°',
+    );
+    _drawThresholdTick(
+      canvas: canvas,
+      size: size,
+      pivot: pivot,
+      radius: arcRadius,
+      deg: dangerThresholdDeg,
+      tickColor: dangerColor,
+      textColor: dangerTextColor,
+      label: '${dangerThresholdDeg.round()}°',
     );
   }
 
-  void _drawThresholdTick(
-    Canvas canvas,
-    Size size,
-    Offset pivot,
-    double radius,
-    double deg,
-    Color color,
-    String label,
-  ) {
+  void _drawSensorNode(Canvas canvas, Offset base) {
+    final mastColor = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
+    final boxColor = isDark ? const Color(0xFF1E293B) : const Color(0xFF1E293B);
+
+    // Tiang penyangga Node-01.
+    canvas.drawLine(
+      base,
+      Offset(base.dx, base.dy - 20),
+      Paint()
+        ..color = mastColor
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+
+    // Boks sensor ESP32 + LoRa/WiFi.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(
+          center: Offset(base.dx, base.dy - 19),
+          width: 11,
+          height: 8,
+        ),
+        const Radius.circular(2),
+      ),
+      Paint()..color = boxColor,
+    );
+
+    // LED status di puncak tiang + gelombang sinyal kecil saat live.
+    final tipCenter = Offset(base.dx, base.dy - 26);
+    canvas.drawLine(
+      Offset(base.dx, base.dy - 23),
+      tipCenter,
+      Paint()
+        ..color = mastColor
+        ..strokeWidth = 1.3,
+    );
+    canvas.drawCircle(
+      tipCenter,
+      2.3,
+      Paint()..color = isLive ? accent : mutedColor,
+    );
+
+    if (isLive) {
+      for (final r in const [5.5, 8.5]) {
+        canvas.drawArc(
+          Rect.fromCircle(center: tipCenter, radius: r),
+          -math.pi * 0.80,
+          math.pi * 0.60,
+          false,
+          Paint()
+            ..color = accent.withValues(alpha: 0.72)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2
+            ..strokeCap = StrokeCap.round,
+        );
+      }
+    }
+  }
+
+  void _drawMinimalTree(Canvas canvas, Offset base) {
+    final trunkColor = isLive
+        ? (isDark ? const Color(0xFF785A46) : const Color(0xFF6B4C35))
+        : mutedColor;
+    final crownColor = !isLive
+        ? mutedColor.withValues(alpha: 0.55)
+        : condition == DashboardCondition.bahaya
+        ? (isDark ? const Color(0xFFB45309) : const Color(0xFFD97706))
+        : (isDark ? const Color(0xFF059669) : const Color(0xFF16A34A));
+
+    canvas.drawLine(
+      base,
+      Offset(base.dx, base.dy - 9),
+      Paint()
+        ..color = trunkColor
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round,
+    );
+    canvas.drawCircle(
+      Offset(base.dx, base.dy - 14),
+      6.2,
+      Paint()..color = crownColor,
+    );
+  }
+
+  void _drawThresholdTick({
+    required Canvas canvas,
+    required Size size,
+    required Offset pivot,
+    required double radius,
+    required double deg,
+    required Color tickColor,
+    required Color textColor,
+    required String label,
+  }) {
     final rad = deg * math.pi / 180.0;
     final inner = Offset(
-      pivot.dx + math.cos(rad) * (radius - 3),
-      pivot.dy - math.sin(rad) * (radius - 3),
+      pivot.dx + math.cos(rad) * (radius - 3.5),
+      pivot.dy - math.sin(rad) * (radius - 3.5),
     );
     final outer = Offset(
-      pivot.dx + math.cos(rad) * (radius + 4),
-      pivot.dy - math.sin(rad) * (radius + 4),
+      pivot.dx + math.cos(rad) * (radius + 4.5),
+      pivot.dy - math.sin(rad) * (radius + 4.5),
     );
     canvas.drawLine(
       inner,
       outer,
       Paint()
-        ..color = color
-        ..strokeWidth = 1.8
+        ..color = tickColor
+        ..strokeWidth = 2.0
         ..strokeCap = StrokeCap.round,
     );
 
@@ -376,19 +664,38 @@ class _SlopeClinometerPainter extends CustomPainter {
         style: TextStyle(
           fontFamily: TerraTypography.monoFamily,
           fontSize: 9.5,
-          fontWeight: FontWeight.w600,
-          color: color,
+          fontWeight: FontWeight.w700,
+          color: textColor,
         ),
       ),
       textDirection: TextDirection.ltr,
     )..layout();
+
+    final pillW = tp.width + 8;
+    final pillH = tp.height + 3;
     final dx = (outer.dx + 4.0)
-        .clamp(0.0, math.max(0.0, size.width - tp.width))
+        .clamp(0.0, math.max(0.0, size.width - pillW))
         .toDouble();
-    final dy = (outer.dy - tp.height / 2)
-        .clamp(0.0, math.max(0.0, size.height - tp.height))
+    final dy = (outer.dy - pillH / 2)
+        .clamp(0.0, math.max(0.0, size.height - pillH))
         .toDouble();
-    tp.paint(canvas, Offset(dx, dy));
+
+    final pillRect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(dx, dy, pillW, pillH),
+      const Radius.circular(4),
+    );
+    canvas.drawRRect(
+      pillRect,
+      Paint()..color = surfaceColor.withValues(alpha: 0.92),
+    );
+    canvas.drawRRect(
+      pillRect,
+      Paint()
+        ..color = tickColor.withValues(alpha: 0.45)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 0.8,
+    );
+    tp.paint(canvas, Offset(dx + 4, dy + 1.5));
     tp.dispose();
   }
 
@@ -419,9 +726,12 @@ class _SlopeClinometerPainter extends CustomPainter {
         oldDelegate.moisturePercent != moisturePercent ||
         oldDelegate.vibrationGrams != vibrationGrams ||
         oldDelegate.dangerThresholdDeg != dangerThresholdDeg ||
+        oldDelegate.condition != condition ||
+        oldDelegate.isDark != isDark ||
         oldDelegate.isLive != isLive ||
         oldDelegate.hasReading != hasReading ||
         oldDelegate.accent != accent ||
+        oldDelegate.surfaceColor != surfaceColor ||
         oldDelegate.lineColor != lineColor;
   }
 }

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../dashboard/domain/dashboard_view_state.dart';
 import '../../dashboard/domain/terra_status.dart';
@@ -82,6 +83,54 @@ final localNotificationGatewayProvider = Provider<LocalNotificationGateway>(
 final backgroundMonitorGatewayProvider = Provider<BackgroundMonitorGateway>(
   (ref) => const NoopBackgroundMonitorGateway(),
 );
+
+/// Kunci penyimpanan status apakah panduan izin latar sudah pernah tampil.
+const String backgroundSetupPromptPreferenceKey = 'terra.bg_setup_prompted';
+
+/// Kontrak penyimpanan tanda bahwa panduan izin latar sudah pernah ditampilkan.
+abstract interface class BackgroundSetupPromptStorage {
+  bool readHasPrompted();
+  Future<void> markPrompted();
+}
+
+/// Implementasi memori untuk pengujian unit/widget dan fallback startup.
+class InMemoryBackgroundSetupPromptStorage
+    implements BackgroundSetupPromptStorage {
+  InMemoryBackgroundSetupPromptStorage([this._prompted = false]);
+
+  bool _prompted;
+
+  @override
+  bool readHasPrompted() => _prompted;
+
+  @override
+  Future<void> markPrompted() async {
+    _prompted = true;
+  }
+}
+
+/// Implementasi persisten [BackgroundSetupPromptStorage] via [SharedPreferences].
+class SharedPreferencesBackgroundSetupPromptStorage
+    implements BackgroundSetupPromptStorage {
+  SharedPreferencesBackgroundSetupPromptStorage(this._preferences);
+
+  final SharedPreferences _preferences;
+
+  @override
+  bool readHasPrompted() =>
+      _preferences.getBool(backgroundSetupPromptPreferenceKey) ?? false;
+
+  @override
+  Future<void> markPrompted() =>
+      _preferences.setBool(backgroundSetupPromptPreferenceKey, true);
+}
+
+/// Provider penyimpan tanda panduan izin latar. `main()` menggantinya dengan
+/// [SharedPreferencesBackgroundSetupPromptStorage].
+final backgroundSetupPromptStorageProvider =
+    Provider<BackgroundSetupPromptStorage>(
+      (ref) => InMemoryBackgroundSetupPromptStorage(),
+    );
 
 /// Status layanan latar & izin Android untuk ditampilkan di halaman Tentang.
 final backgroundMonitorStatusProvider =

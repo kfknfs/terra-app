@@ -15,6 +15,7 @@ import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../history/presentation/history_screen.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/domain/status_alert_tracker.dart';
+import '../../notifications/presentation/background_readiness_widgets.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../updater/presentation/app_update_dialog.dart';
@@ -39,6 +40,7 @@ class _MainShellState extends ConsumerState<MainShell> {
   final Set<int> _visitedTabs = <int>{0};
   bool _alarmDialogOpen = false;
   bool _updateDialogOpen = false;
+  bool _setupSheetOpen = false;
   RawDialogRoute<void>? _alarmRoute;
   RawDialogRoute<void>? _updateRoute;
   StreamSubscription<String?>? _notifTapSub;
@@ -106,6 +108,49 @@ class _MainShellState extends ConsumerState<MainShell> {
         await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
       }
     }
+    if (!mounted) {
+      return;
+    }
+
+    final latestStatus = ref.read(backgroundMonitorStatusProvider);
+    final needsSetup =
+        latestStatus.isSupported &&
+        latestStatus.monitorEnabled &&
+        (!latestStatus.overlayEnabled ||
+            !latestStatus.ignoringBatteryOptimizations ||
+            latestStatus.needsFullScreenIntentPermission);
+    final promptStorage = ref.read(backgroundSetupPromptStorageProvider);
+    if (needsSetup &&
+        !promptStorage.readHasPrompted() &&
+        !_alarmDialogOpen &&
+        !_updateDialogOpen &&
+        ref.read(activeAlarmAlertProvider) == null) {
+      await promptStorage.markPrompted();
+      if (mounted) {
+        _scheduleOpenSetupSheet();
+      }
+    }
+  }
+
+  void _scheduleOpenSetupSheet() {
+    if (_setupSheetOpen || _alarmDialogOpen || _updateDialogOpen || !mounted) {
+      return;
+    }
+    _setupSheetOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          _alarmDialogOpen ||
+          _updateDialogOpen ||
+          ref.read(activeAlarmAlertProvider) != null) {
+        _setupSheetOpen = false;
+        return;
+      }
+      try {
+        await showBackgroundPermissionSetupSheet(context);
+      } finally {
+        _setupSheetOpen = false;
+      }
+    });
   }
 
   void _handleNativeAlarm(Map<String, Object?> payload) {
@@ -145,6 +190,10 @@ class _MainShellState extends ConsumerState<MainShell> {
 
       // Alarm darurat selalu memprioritaskan pop-up keselamatan di atas modal lain.
       _closeActiveUpdateRoute();
+      if (_setupSheetOpen && mounted) {
+        _setupSheetOpen = false;
+        Navigator.of(context, rootNavigator: true).maybePop();
+      }
 
       if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
         unawaited(_triggerHapticSafely(next.currentStatus));

@@ -146,8 +146,8 @@ class _TerraSplashGateState extends State<TerraSplashGate>
   }
 }
 
-/// Layar pembuka TERRA dengan kanvas Carbon Obsidian / Warm Field Paper dan
-/// kontur topografi halus tanpa efek glow neon.
+/// Layar pembuka TERRA dengan kanvas Navy/Slate hybrid dan kontur topografi
+/// halus selaras palet tema aktif.
 class TerraSplashScreen extends StatefulWidget {
   const TerraSplashScreen({
     super.key,
@@ -301,18 +301,18 @@ class _TerraSplashScreenState extends State<TerraSplashScreen>
                                   animation: _sweepController,
                                   builder: (_, _) {
                                     final t = _sweepController.value;
-                                    return CustomPaint(
-                                      painter: _DatumSweepPainter(
-                                        progress: t,
-                                        trackColor: palette.line,
-                                        barColor: palette.textPrimary,
-                                        indeterminate:
-                                            widget.animate &&
-                                            !MediaQuery.disableAnimationsOf(
-                                              context,
-                                            ),
-                                      ),
-                                    );
+                                      return CustomPaint(
+                                        painter: _DatumSweepPainter(
+                                          progress: t,
+                                          trackColor: palette.line,
+                                          barColor: palette.accent,
+                                          indeterminate:
+                                              widget.animate &&
+                                              !MediaQuery.disableAnimationsOf(
+                                                context,
+                                              ),
+                                        ),
+                                      );
                                   },
                                 ),
                               ),
