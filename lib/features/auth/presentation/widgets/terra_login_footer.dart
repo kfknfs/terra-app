@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
+import '../../../about/domain/app_changelog.dart';
 
-/// Footer monospace di bagian bawah kartu login.
+/// Footer monospace dengan versi dinamis dari [AppVersionMeta].
 class TerraLoginFooter extends StatelessWidget {
   const TerraLoginFooter({super.key, required this.scale});
 
@@ -10,14 +12,11 @@ class TerraLoginFooter extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = TerraPalette.of(context).login;
-
-    final style = TextStyle(
-      fontFamily: 'monospace',
-      fontSize: 11.8,
-      height: 1.25,
-      letterSpacing: 0.3,
-      color: colors.footer,
+    final palette = TerraPalette.of(context);
+    final style = TerraTypography.monoLabel(
+      palette.textMuted,
+      size: 11,
+      weight: FontWeight.w500,
     );
 
     return Column(
@@ -27,8 +26,9 @@ class TerraLoginFooter extends StatelessWidget {
           textAlign: TextAlign.center,
           style: style,
         ),
+        const SizedBox(height: 2),
         Text(
-          '\u00b7 Kelompok APHELION \u00b7 v1.0',
+          'Kelompok APHELION · ${AppVersionMeta.displayVersion}',
           textAlign: TextAlign.center,
           style: style,
         ),

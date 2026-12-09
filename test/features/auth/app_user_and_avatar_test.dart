@@ -114,6 +114,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 220));
 
     expect(find.text('Tracking Earth Risk & Real-time Alert'), findsOneWidget);
-    expect(find.text('Masuk dengan akun Google'), findsOneWidget);
+    expect(find.text('jizdan@terra.id'), findsOneWidget);
   });
 }

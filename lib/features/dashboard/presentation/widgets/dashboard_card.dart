@@ -3,13 +3,14 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 
-/// Kartu dasar Dashboard dengan latar, garis, dan bayangan sesuai tema.
+/// Pelat instrumen dasar TERRA bertepi hairline `1 px` dengan radius `16 px`.
 class DashboardCard extends StatelessWidget {
   const DashboardCard({
     super.key,
     required this.child,
-    this.padding = const EdgeInsets.all(18),
+    this.padding = const EdgeInsets.all(16),
   });
 
   final Widget child;
@@ -23,15 +24,15 @@ class DashboardCard extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.card,
-        borderRadius: BorderRadius.circular(22),
+        borderRadius: BorderRadius.circular(16),
         border: Border.all(color: colors.cardBorder),
         boxShadow: palette.brightness == Brightness.dark
             ? null
             : [
                 BoxShadow(
                   color: colors.cardShadow,
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
+                  blurRadius: 12,
+                  offset: const Offset(0, 3),
                 ),
               ],
       ),
@@ -40,7 +41,7 @@ class DashboardCard extends StatelessWidget {
   }
 }
 
-/// Judul bagian dengan ikon dan badge opsional.
+/// Header bagian instrumen bersih tanpa kotak ikon berwarna (`icon squircle`).
 class DashboardSectionHeader extends StatelessWidget {
   const DashboardSectionHeader({
     super.key,
@@ -60,119 +61,43 @@ class DashboardSectionHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final accent = color ?? palette.accent;
+    final iconColor = color ?? palette.textMuted;
 
     return Row(
       children: [
-        DashboardIconBadge(
-          icon: icon,
-          color: accent,
-          child: leadingIcon,
-        ),
-        const SizedBox(width: 11),
+        leadingIcon ?? Icon(icon, size: 17, color: iconColor),
+        const SizedBox(width: 8),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                title,
-                maxLines: 1,
-                style: TextStyle(
-                  fontSize: 15,
-                  height: 1.2,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
-                ),
-              ),
-            ),
+          child: Text(
+            title,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TerraTypography.section(palette.textPrimary, size: 15),
           ),
         ),
         if (badge != null) ...[
           const SizedBox(width: 8),
-          DashboardSmallBadge(label: badge!),
+          Text(
+            badge!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TerraTypography.monoLabel(
+              palette.textMuted,
+              size: 11,
+              weight: FontWeight.w500,
+            ),
+          ),
         ],
       ],
     );
   }
 }
 
-/// Kotak ikon kecil dengan latar lembut.
-class DashboardIconBadge extends StatelessWidget {
-  const DashboardIconBadge({
-    super.key,
-    required this.icon,
-    required this.color,
-    this.background,
-    this.size = 36,
-    this.iconSize = 19,
-    this.radius = 11,
-    this.child,
-  });
-
-  final IconData icon;
-  final Color color;
-  final Color? background;
-  final double size;
-  final double iconSize;
-  final double radius;
-  final Widget? child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: background ?? color.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(radius),
-        border: Border.all(color: color.withValues(alpha: 0.20)),
-      ),
-      child: child ?? Icon(icon, size: iconSize, color: color),
-    );
-  }
-}
-
-/// Badge kecil di kanan judul bagian.
-class DashboardSmallBadge extends StatelessWidget {
-  const DashboardSmallBadge({super.key, required this.label, this.color});
-
-  final String label;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-      decoration: BoxDecoration(
-        color: palette.dashboard.cardInner,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: palette.dashboard.cardBorder),
-      ),
-      child: Text(
-        label,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 10.5,
-          height: 1,
-          fontWeight: FontWeight.w600,
-          color: color ?? palette.textMuted,
-        ),
-      ),
-    );
-  }
-}
-
-/// Garis putus-putus untuk hero dan grafik kosong.
+/// Garis putus-putus untuk status non-live.
 class DashedRoundedBorderPainter extends CustomPainter {
   const DashedRoundedBorderPainter({
     required this.color,
-    this.radius = 24,
+    this.radius = 16,
     this.dash = 6,
     this.gap = 4,
     this.strokeWidth = 1.2,

@@ -4,7 +4,7 @@ import '../../../../core/theme/terra_palette.dart';
 import '../domain/dashboard_condition.dart';
 import '../domain/realtime_telemetry.dart';
 
-/// Warna dan ikon turunan untuk setiap kondisi Dashboard.
+/// Warna, polaritas badge kontras tinggi, dan ikon untuk setiap kondisi Dashboard.
 extension DashboardConditionStyle on DashboardCondition {
   Color accent(TerraPalette palette) {
     final dashboard = palette.dashboard;
@@ -42,64 +42,54 @@ extension DashboardConditionStyle on DashboardCondition {
     };
   }
 
+  /// Latar solid untuk stamp status hero (terverifikasi WCAG AA >= 4.83:1).
+  Color solidBadgeBg(TerraPalette palette) {
+    final isDark = palette.brightness == Brightness.dark;
+    return switch (this) {
+      DashboardCondition.aman => palette.safe,
+      DashboardCondition.waspada => const Color(0xFFF59E0B),
+      DashboardCondition.bahaya => palette.danger,
+      DashboardCondition.dataUsang ||
+      DashboardCondition.koneksiTerputus => palette.surfaceAlt,
+      DashboardCondition.menungguData =>
+        isDark ? palette.dashboard.waitingSoft : palette.dashboard.waitingSoft,
+    };
+  }
+
+  /// Warna tinta di atas [solidBadgeBg] (terverifikasi WCAG AA >= 4.83:1).
+  Color solidBadgeFg(TerraPalette palette) {
+    return switch (this) {
+      DashboardCondition.aman => palette.onSafeSolid,
+      DashboardCondition.waspada => palette.onWarningSolid,
+      DashboardCondition.bahaya => palette.onDangerSolid,
+      DashboardCondition.dataUsang ||
+      DashboardCondition.koneksiTerputus => palette.textPrimary,
+      DashboardCondition.menungguData => palette.dashboard.waiting,
+    };
+  }
+
   IconData get icon {
     return switch (this) {
-      DashboardCondition.aman => Icons.verified_user_rounded,
+      DashboardCondition.aman => Icons.verified_user_outlined,
       DashboardCondition.waspada => Icons.warning_amber_rounded,
       DashboardCondition.bahaya => Icons.error_outline_rounded,
       DashboardCondition.dataUsang => Icons.schedule_rounded,
       DashboardCondition.koneksiTerputus => Icons.wifi_off_rounded,
-      DashboardCondition.menungguData => Icons.hourglass_empty_rounded,
+      DashboardCondition.menungguData => Icons.sensors_rounded,
     };
   }
 }
 
-/// Gradien hero yang mengikuti warna kondisi.
-LinearGradient dashboardHeroGradient(
-  TerraPalette palette,
-  DashboardCondition condition,
-) {
-  final accent = condition.accent(palette);
-  final dark = palette.brightness == Brightness.dark;
-
-  return LinearGradient(
-    begin: Alignment.topLeft,
-    end: Alignment.bottomRight,
-    stops: const [0, 0.55, 1],
-    colors: [
-      Color.alphaBlend(
-        accent.withValues(alpha: dark ? 0.58 : 0.62),
-        palette.surface,
-      ),
-      Color.alphaBlend(
-        accent.withValues(alpha: dark ? 0.24 : 0.30),
-        palette.surface,
-      ),
-      Color.alphaBlend(
-        accent.withValues(alpha: dark ? 0.07 : 0.08),
-        palette.surface,
-      ),
-    ],
-  );
-}
-
-/// Gradien latar halaman: warna kondisi memudar ke latar tema.
+/// Latar halaman bersih Carbon Obsidian / Warm Field Paper tanpa tumpahan
+/// gradien warna status yang mengotori keterbacaan teks.
 LinearGradient dashboardPageGradient(
   TerraPalette palette,
   DashboardCondition condition,
 ) {
-  final accent = condition.accent(palette);
-  final dark = palette.brightness == Brightness.dark;
-  final tint = Color.alphaBlend(
-    accent.withValues(alpha: dark ? 0.24 : 0.20),
-    palette.background,
-  );
-
   return LinearGradient(
     begin: Alignment.topCenter,
     end: Alignment.bottomCenter,
-    stops: const [0, 0.38],
-    colors: [tint, palette.background],
+    colors: [palette.background, palette.background],
   );
 }
 

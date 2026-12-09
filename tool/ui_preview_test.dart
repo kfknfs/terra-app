@@ -131,6 +131,35 @@ Future<void> _loadRealFonts() async {
     await icons.load();
   }
 
+  Future<void> loadBundle(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    var loadedAny = false;
+    for (final name in files) {
+      final f = File('assets${sep}fonts$sep$name');
+      if (f.existsSync()) {
+        final bytes = f.readAsBytesSync();
+        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+        loadedAny = true;
+      }
+    }
+    if (loadedAny) {
+      await loader.load();
+    }
+  }
+
+  await loadBundle('IBMPlexSans', const [
+    'IBMPlexSans-Regular.ttf',
+    'IBMPlexSans-Medium.ttf',
+    'IBMPlexSans-SemiBold.ttf',
+    'IBMPlexSans-Bold.ttf',
+  ]);
+  await loadBundle('JetBrainsMono', const [
+    'JetBrainsMono-Regular.ttf',
+    'JetBrainsMono-Medium.ttf',
+    'JetBrainsMono-SemiBold.ttf',
+    'JetBrainsMono-Bold.ttf',
+  ]);
+
   _fontsLoaded = true;
 }
 
@@ -654,7 +683,7 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
@@ -675,7 +704,7 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Terang)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
@@ -696,7 +725,7 @@ void main() {
 
   testWidgets('render preview Dashboard BAHAYA (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
 
     await tester.pumpWidget(
@@ -712,6 +741,27 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/dashboard_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Dashboard BAHAYA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 2160);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/dashboard_bahaya_light.png'),
     );
   });
 
@@ -857,6 +907,31 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 3,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.light),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_light.png'),
     );
   });
 
@@ -1436,9 +1511,9 @@ AiAgentState _previewAiState() {
         id: 'a1',
         role: AiMessageRole.assistant,
         text:
-            'Status resmi Node-01 adalah WASPADA (kemiringan 21,7°, lembap 62,5%). '
+            '**Status resmi Node-01: WASPADA** (kemiringan 21,7°, lembap 62,5%). '
             'Pantau retakan tanah, siapkan tas siaga, dan bersiap evakuasi bila '
-            'status naik ke BAHAYA.',
+            'status naik ke **BAHAYA**.',
         timestamp: _previewNow,
         source: AiReplySource.gemini,
         usedLiveContext: true,

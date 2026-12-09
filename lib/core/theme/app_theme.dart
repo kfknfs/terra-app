@@ -1,32 +1,27 @@
 import 'package:flutter/material.dart';
 
 import 'terra_palette.dart';
+import 'terra_typography.dart';
 
-/// Tema aplikasi TERRA untuk mode terang dan gelap.
-///
-/// Tipografi memakai bawaan platform karena berkas font Figma belum tersedia.
-/// Warna mengikuti token di [TerraPalette].
+/// Tema instrumen TERRA memakai Carbon Obsidian (gelap), Warm Field Paper
+/// (terang), dan bundel font lokal IBM Plex Sans + JetBrains Mono.
 abstract final class AppTheme {
   static ThemeData get dark => _build(TerraPalette.dark);
 
   static ThemeData get light => _build(TerraPalette.light);
 
   static ThemeData _build(TerraPalette palette) {
-    final onAccent = palette.brightness == Brightness.dark
-        ? palette.background
-        : Colors.white;
-    final onDanger = palette.brightness == Brightness.dark
-        ? palette.background
-        : Colors.white;
+    final isDark = palette.brightness == Brightness.dark;
+    final onAccent = isDark ? palette.background : Colors.white;
 
     final colorScheme = ColorScheme(
       brightness: palette.brightness,
       primary: palette.accent,
       onPrimary: onAccent,
-      secondary: palette.accent,
-      onSecondary: onAccent,
+      secondary: palette.ctaBackground,
+      onSecondary: palette.ctaForeground,
       error: palette.danger,
-      onError: onDanger,
+      onError: palette.onDangerSolid,
       surface: palette.surface,
       onSurface: palette.textPrimary,
     );
@@ -36,10 +31,12 @@ abstract final class AppTheme {
       brightness: palette.brightness,
       colorScheme: colorScheme,
       scaffoldBackgroundColor: palette.background,
+      fontFamily: TerraTypography.sansFamily,
     );
 
     return base.copyWith(
       textTheme: base.textTheme.apply(
+        fontFamily: TerraTypography.sansFamily,
         bodyColor: palette.textPrimary,
         displayColor: palette.textPrimary,
       ),
@@ -48,12 +45,22 @@ abstract final class AppTheme {
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
         backgroundColor: palette.surfaceAlt,
-        contentTextStyle: TextStyle(color: palette.textPrimary),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        contentTextStyle: TerraTypography.body(palette.textPrimary, size: 13),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: palette.line),
+        ),
       ),
       dialogTheme: DialogThemeData(
         backgroundColor: palette.surface,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
+      ),
+      bottomSheetTheme: BottomSheetThemeData(
+        backgroundColor: palette.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        ),
       ),
     );
   }

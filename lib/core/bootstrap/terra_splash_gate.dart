@@ -6,16 +6,18 @@ import 'package:flutter/services.dart';
 import '../../features/about/domain/app_changelog.dart';
 import '../motion/terra_motion.dart';
 import '../theme/terra_palette.dart';
+import '../theme/terra_typography.dart';
+import '../widgets/terra_topo_painter.dart';
 import 'app_bootstrap.dart';
 
 /// Gerbang splash TERRA yang menjalankan bootstrap layanan paralel dengan
-/// durasi tampil minimum (default `1,8 detik`) sebelum masuk ke layar utama.
+/// durasi transisi ringkas (`450 ms`) agar tidak menunda akses darurat.
 class TerraSplashGate extends StatefulWidget {
   const TerraSplashGate({
     super.key,
     required this.bootstrapTask,
     required this.childBuilder,
-    this.minDuration = const Duration(milliseconds: 1800),
+    this.minDuration = const Duration(milliseconds: 450),
   });
 
   final AppBootstrapTask bootstrapTask;
@@ -35,7 +37,7 @@ class _TerraSplashGateState extends State<TerraSplashGate>
   bool _started = false;
   bool _showSplash = true;
   bool _exiting = false;
-  String _statusMessage = 'Menyiapkan layanan TERRA...';
+  String _statusMessage = 'Menyiapkan instrumen TERRA...';
   AppBootstrapResult? _result;
 
   @override
@@ -43,14 +45,14 @@ class _TerraSplashGateState extends State<TerraSplashGate>
     super.initState();
     _exitController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 320),
+      duration: const Duration(milliseconds: 240),
     );
     final curved = CurvedAnimation(
       parent: _exitController,
       curve: TerraMotion.curveOut,
     );
     _exitOpacity = Tween<double>(begin: 1.0, end: 0.0).animate(curved);
-    _exitScale = Tween<double>(begin: 1.0, end: 1.04).animate(curved);
+    _exitScale = Tween<double>(begin: 1.0, end: 1.02).animate(curved);
   }
 
   @override
@@ -144,11 +146,12 @@ class _TerraSplashGateState extends State<TerraSplashGate>
   }
 }
 
-/// Layar pembuka TERRA yang menyambung mulus dari splash native Android 12+.
+/// Layar pembuka TERRA dengan kanvas Carbon Obsidian / Warm Field Paper dan
+/// kontur topografi halus tanpa efek glow neon.
 class TerraSplashScreen extends StatefulWidget {
   const TerraSplashScreen({
     super.key,
-    this.statusMessage = 'Menyiapkan layanan TERRA...',
+    this.statusMessage = 'Menyiapkan instrumen TERRA...',
     this.animate = true,
   });
 
@@ -161,14 +164,14 @@ class TerraSplashScreen extends StatefulWidget {
 
 class _TerraSplashScreenState extends State<TerraSplashScreen>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _pulseController;
+  late final AnimationController _sweepController;
 
   @override
   void initState() {
     super.initState();
-    _pulseController = AnimationController(
+    _sweepController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1100),
     );
   }
 
@@ -189,18 +192,18 @@ class _TerraSplashScreenState extends State<TerraSplashScreen>
   void _syncAnimationState() {
     final shouldRun = widget.animate && !MediaQuery.disableAnimationsOf(context);
     if (shouldRun) {
-      if (!_pulseController.isAnimating) {
-        _pulseController.repeat(reverse: true);
+      if (!_sweepController.isAnimating) {
+        _sweepController.repeat();
       }
     } else {
-      _pulseController.stop();
-      _pulseController.value = 0.5;
+      _sweepController.stop();
+      _sweepController.value = 0.55;
     }
   }
 
   @override
   void dispose() {
-    _pulseController.dispose();
+    _sweepController.dispose();
     super.dispose();
   }
 
@@ -208,22 +211,15 @@ class _TerraSplashScreenState extends State<TerraSplashScreen>
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final isDark = palette.brightness == Brightness.dark;
-    final bgColor = isDark ? const Color(0xFF060B18) : const Color(0xFFF1F5F9);
-    final glowColor = isDark
-        ? const Color(0xFF1D4ED8).withValues(alpha: 0.24)
-        : const Color(0xFF2563EB).withValues(alpha: 0.14);
-    final trackColor = isDark
-        ? const Color(0xFF1E293B)
-        : const Color(0xFFE2E8F0);
-    final logoCache = (88 * MediaQuery.devicePixelRatioOf(context))
+    final logoCache = (72 * MediaQuery.devicePixelRatioOf(context))
         .round()
-        .clamp(96, 384);
+        .clamp(96, 320);
 
     final overlayStyle =
         (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
             .copyWith(
               statusBarColor: Colors.transparent,
-              systemNavigationBarColor: bgColor,
+              systemNavigationBarColor: palette.background,
               systemNavigationBarDividerColor: Colors.transparent,
               systemNavigationBarIconBrightness: isDark
                   ? Brightness.light
@@ -233,146 +229,178 @@ class _TerraSplashScreenState extends State<TerraSplashScreen>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: Scaffold(
-        backgroundColor: bgColor,
+        backgroundColor: palette.background,
         body: SizedBox.expand(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: const Alignment(0, -0.18),
-                radius: 0.95,
-                colors: [glowColor, bgColor],
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              const TerraTopoBackground(
+                centerAlignment: Alignment(0, -0.14),
+                ringCount: 6,
               ),
-            ),
-            child: SafeArea(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 28,
-                  vertical: 20,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                  const Spacer(flex: 3),
-                  RepaintBoundary(
-                    child: AnimatedBuilder(
-                      animation: _pulseController,
-                      builder: (_, child) {
-                        final t = Curves.easeInOut.transform(
-                          _pulseController.value,
-                        );
-                        return DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(28),
-                            boxShadow: [
-                              BoxShadow(
-                                color: const Color(
-                                  0xFF2563EB,
-                                ).withValues(alpha: (isDark ? 0.28 : 0.16) + 0.12 * t),
-                                blurRadius: 24 + 10 * t,
-                                spreadRadius: 1 + 2 * t,
-                              ),
-                            ],
+              SafeArea(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 28,
+                    vertical: 20,
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      const Spacer(flex: 3),
+                      Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: palette.surface,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: palette.line),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Image.asset(
+                            'assets/images/terra_logo_badge.png',
+                            width: 68,
+                            height: 68,
+                            cacheWidth: logoCache,
+                            cacheHeight: logoCache,
+                            gaplessPlayback: true,
+                            fit: BoxFit.cover,
+                            filterQuality: FilterQuality.high,
+                            semanticLabel: 'Logo TERRA',
                           ),
-                          child: child,
-                        );
-                      },
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(28),
-                        child: Image.asset(
-                          'assets/images/terra_logo_badge.png',
-                          width: 88,
-                          height: 88,
-                          cacheWidth: logoCache,
-                          cacheHeight: logoCache,
-                          gaplessPlayback: true,
-                          fit: BoxFit.cover,
-                          filterQuality: FilterQuality.high,
-                          semanticLabel: 'Logo TERRA',
                         ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(height: 20),
-                  Text(
-                    'TERRA',
-                    style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: 3.0,
-                      color: palette.textPrimary,
-                    ),
-                  ),
-                  const SizedBox(height: 6),
-                  Text(
-                    'Pemantau Lereng Longsor IoT',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: palette.textSecondary,
-                    ),
-                  ),
-                  const Spacer(flex: 2),
-                  ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 220),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        RepaintBoundary(
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(999),
-                            child: SizedBox(
-                              height: 4,
-                              child: widget.animate
-                                  ? LinearProgressIndicator(
-                                      backgroundColor: trackColor,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        palette.accent,
+                      const SizedBox(height: 18),
+                      Text(
+                        'TERRA',
+                        style: TerraTypography.display(
+                          palette.textPrimary,
+                          size: 26,
+                        ).copyWith(letterSpacing: 4.0),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Pemantau Lereng Longsor IoT',
+                        textAlign: TextAlign.center,
+                        style: TerraTypography.body(
+                          palette.textSecondary,
+                          size: 13,
+                        ),
+                      ),
+                      const Spacer(flex: 2),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 220),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            RepaintBoundary(
+                              child: SizedBox(
+                                width: 144,
+                                height: 2.5,
+                                child: AnimatedBuilder(
+                                  animation: _sweepController,
+                                  builder: (_, _) {
+                                    final t = _sweepController.value;
+                                    return CustomPaint(
+                                      painter: _DatumSweepPainter(
+                                        progress: t,
+                                        trackColor: palette.line,
+                                        barColor: palette.textPrimary,
+                                        indeterminate:
+                                            widget.animate &&
+                                            !MediaQuery.disableAnimationsOf(
+                                              context,
+                                            ),
                                       ),
-                                    )
-                                  : LinearProgressIndicator(
-                                      value: 0.68,
-                                      backgroundColor: trackColor,
-                                      valueColor: AlwaysStoppedAnimation<Color>(
-                                        palette.accent,
-                                      ),
-                                    ),
+                                    );
+                                  },
+                                ),
+                              ),
                             ),
-                          ),
+                            const SizedBox(height: 12),
+                            Text(
+                              widget.statusMessage,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TerraTypography.monoLabel(
+                                palette.textMuted,
+                                size: 11,
+                                weight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
                         ),
-                        const SizedBox(height: 12),
-                        Text(
-                          widget.statusMessage,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: palette.textMuted,
-                          ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '${AppVersionMeta.displayVersion} · IK-2B Aphelion',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TerraTypography.monoLabel(
+                          palette.textMuted,
+                          size: 11,
+                          weight: FontWeight.w500,
                         ),
-                      ],
-                    ),
+                      ),
+                    ],
                   ),
-                  const Spacer(),
-                  Text(
-                    '${AppVersionMeta.displayVersion} · IK-2B Aphelion',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ],
+                ),
               ),
-            ),
+            ],
           ),
-        ),
         ),
       ),
     );
+  }
+}
+
+class _DatumSweepPainter extends CustomPainter {
+  const _DatumSweepPainter({
+    required this.progress,
+    required this.trackColor,
+    required this.barColor,
+    required this.indeterminate,
+  });
+
+  final double progress;
+  final Color trackColor;
+  final Color barColor;
+  final bool indeterminate;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final trackPaint = Paint()
+      ..color = trackColor
+      ..strokeWidth = size.height
+      ..strokeCap = StrokeCap.round;
+    final y = size.height / 2;
+    canvas.drawLine(Offset(0, y), Offset(size.width, y), trackPaint);
+
+    final barPaint = Paint()
+      ..color = barColor
+      ..strokeWidth = size.height
+      ..strokeCap = StrokeCap.round;
+
+    if (!indeterminate) {
+      canvas.drawLine(Offset(0, y), Offset(size.width * 0.65, y), barPaint);
+      return;
+    }
+
+    final segWidth = size.width * 0.36;
+    final start = (size.width + segWidth) * progress - segWidth;
+    final x1 = start.clamp(0.0, size.width);
+    final x2 = (start + segWidth).clamp(0.0, size.width);
+    if (x2 > x1) {
+      canvas.drawLine(Offset(x1, y), Offset(x2, y), barPaint);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DatumSweepPainter oldDelegate) {
+    return oldDelegate.progress != progress ||
+        oldDelegate.trackColor != trackColor ||
+        oldDelegate.barColor != barColor ||
+        oldDelegate.indeterminate != indeterminate;
   }
 }
