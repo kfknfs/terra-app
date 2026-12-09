@@ -1365,7 +1365,7 @@ class _TeamSheetBody extends StatelessWidget {
   static const _members = [
     (name: 'Jizdan Yuflikh R.', role: 'Ketua / Firmware'),
     (name: 'Haqqi Raya S.', role: 'Hardware / Liaison'),
-    (name: 'Kafka Nafisa', role: 'Flutter Mobile'),
+    (name: 'Kafka Nafisa', role: 'Flutter Mobile / Liaison'),
     (name: 'Anisa Aulia', role: 'Geoteknik / QA'),
     (name: 'Nazriel Farras K.P.S', role: 'Mekanikal / Media'),
     (name: 'Raffael Deannova I.F', role: 'QoS / ML'),

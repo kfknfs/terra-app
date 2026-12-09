@@ -248,5 +248,12 @@ void main() {
     await tester.tap(find.text('Tim Pengembang · IK-2B'));
     await tester.pumpAndSettle();
     expect(find.text('Jizdan Yuflikh R.'), findsOneWidget);
+    expect(find.text('Haqqi Raya S.'), findsOneWidget);
+    expect(find.text('Kafka Nafisa'), findsOneWidget);
+    expect(find.text('Anisa Aulia'), findsOneWidget);
+    expect(find.text('Nazriel Farras K.P.S'), findsOneWidget);
+    expect(find.text('Raffael Deannova I.F'), findsOneWidget);
+    expect(find.text('Hardware / Liaison'), findsOneWidget);
+    expect(find.text('Flutter Mobile / Liaison'), findsOneWidget);
   });
 }

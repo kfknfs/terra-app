@@ -81,6 +81,10 @@ void main() {
 
           expect(find.text('Riwayat Status'), findsOneWidget);
           expect(
+            find.textContaining('Riwayat hanya mencatat saat status berubah'),
+            findsOneWidget,
+          );
+          expect(
             find.text('10 perubahan status terakhir · 20 Nov 2026'),
             findsOneWidget,
           );

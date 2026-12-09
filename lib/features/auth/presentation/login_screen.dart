@@ -11,7 +11,12 @@ import 'widgets/terra_login_hero_text.dart';
 import 'widgets/terra_login_status.dart';
 import 'widgets/terra_welcome_card.dart';
 
-/// Layar masuk TERRA dengan kanvas kontur topografi dan panel masuk ringkas.
+/// Layar masuk sesuai frame Figma `login gelap` dan `login terang`.
+///
+/// Logic autentikasi tidak berubah: provider Riverpod, handler Google,
+/// indikator loading, dan pemetaan pesan error tetap seperti sebelumnya.
+/// Seluruh ukuran mengikuti kanvas 390 x 800 lalu diskalakan ringan agar aman
+/// pada layar 360 px dan tetap rapi di layar lebar.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -54,7 +59,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
           backgroundColor: palette.surfaceAlt,
           behavior: SnackBarBehavior.floating,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(12),
             side: BorderSide(color: palette.line),
           ),
         ),
@@ -65,92 +70,98 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final isDark = palette.brightness == Brightness.dark;
-    final overlayStyle =
-        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
-            .copyWith(
-              statusBarColor: Colors.transparent,
-              systemNavigationBarColor: palette.login.surface,
-              systemNavigationBarDividerColor: Colors.transparent,
-              systemNavigationBarIconBrightness: isDark
-                  ? Brightness.light
-                  : Brightness.dark,
-            );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: overlayStyle,
+      value: isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark,
       child: Scaffold(
-        backgroundColor: palette.background,
-        body: SafeArea(
-          bottom: false,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final contentWidth = constraints.maxWidth > 430
-                  ? 430.0
-                  : constraints.maxWidth;
-              final scale = (contentWidth / 390).clamp(0.9, 1.12).toDouble();
+        backgroundColor: palette.login.backgroundTop,
+        body: DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                palette.login.backgroundTop,
+                palette.login.backgroundMiddle,
+              ],
+            ),
+          ),
+          child: SafeArea(
+            // Kartu menempel ke dasar layar; padding gesture bar ditambahkan
+            // di dalam footer kartu.
+            bottom: false,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final contentWidth = constraints.maxWidth > 430
+                    ? 430.0
+                    : constraints.maxWidth;
+                final scale = (contentWidth / 390).clamp(0.9, 1.12).toDouble();
 
-              return Center(
-                child: SizedBox(
-                  width: contentWidth,
-                  child: CustomScrollView(
-                    slivers: [
-                      SliverFillRemaining(
-                        hasScrollBody: false,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            SizedBox(height: 12 * scale),
-                            Padding(
-                              padding: EdgeInsets.symmetric(
-                                horizontal: 20 * scale,
+                return Center(
+                  child: SizedBox(
+                    width: contentWidth,
+                    child: CustomScrollView(
+                      slivers: [
+                        SliverFillRemaining(
+                          hasScrollBody: false,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              SizedBox(height: 10 * scale),
+                              Padding(
+                                padding: EdgeInsets.symmetric(
+                                  horizontal: 22 * scale,
+                                ),
+                                child: TerraLoginStatusRow(scale: scale),
                               ),
-                              child: TerraLoginStatusRow(scale: scale),
-                            ),
-                            Expanded(
-                              child: Stack(
-                                children: [
-                                  const Positioned.fill(
-                                    child: IgnorePointer(
-                                      child: TerraLoginBackground(),
-                                    ),
-                                  ),
-                                  Center(
-                                    child: Padding(
-                                      padding: EdgeInsets.fromLTRB(
-                                        24 * scale,
-                                        20 * scale,
-                                        24 * scale,
-                                        16 * scale,
+                              Expanded(
+                                child: Stack(
+                                  children: [
+                                    const Positioned.fill(
+                                      child: IgnorePointer(
+                                        child: TerraLoginBackground(),
                                       ),
-                                      child: Column(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          TerraBrandBlock(scale: scale),
-                                          SizedBox(height: 20 * scale),
-                                          TerraLoginHeroText(
-                                            showSubtitle: false,
-                                            scale: scale,
+                                    ),
+                                    Center(
+                                      child: Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          22 * scale,
+                                          20 * scale,
+                                          22 * scale,
+                                          12 * scale,
+                                        ),
+                                        child: Center(
+                                          child: Column(
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              TerraBrandBlock(scale: scale),
+                                              SizedBox(height: 18.5 * scale),
+                                              TerraLoginHeroText(
+                                                showSubtitle: !isDark,
+                                                scale: scale,
+                                              ),
+                                            ],
                                           ),
-                                        ],
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
-                            ),
-                            TerraWelcomeCard(
-                              scale: scale,
-                              isLoading: _sedangMasuk,
-                              onGooglePressed: _masukDenganGoogle,
-                            ),
-                          ],
+                              TerraWelcomeCard(
+                                scale: scale,
+                                isLoading: _sedangMasuk,
+                                onGooglePressed: _masukDenganGoogle,
+                              ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              );
-            },
+                );
+              },
+            ),
           ),
         ),
       ),
