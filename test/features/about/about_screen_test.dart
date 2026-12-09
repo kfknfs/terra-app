@@ -217,8 +217,11 @@ void main() {
     await tester.scrollUntilVisible(find.text('Catatan Rilis'), 200);
     await tester.tap(find.text('Catatan Rilis'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Lihat riwayat rilis sebelumnya'));
+    await tester.pump();
     await tester.tap(find.text('Lihat riwayat rilis sebelumnya'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('v1.0.0'));
     expect(find.text('v1.0.0'), findsOneWidget);
     await tester.tap(find.byTooltip('Tutup'));
     await tester.pumpAndSettle();
