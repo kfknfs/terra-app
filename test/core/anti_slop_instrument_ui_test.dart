@@ -41,7 +41,7 @@ double _contrastRatio(Color a, Color b) {
 }
 
 void main() {
-  test('seluruh pasangan warna Carbon Obsidian & Field Paper lolos WCAG AA >= 4.5:1', () {
+  test('seluruh pasangan warna tema hybrid Navy/Slate lolos WCAG AA >= 4.5:1', () {
     for (final palette in [TerraPalette.dark, TerraPalette.light]) {
       expect(_contrastRatio(palette.textPrimary, palette.background), greaterThanOrEqualTo(4.5));
       expect(_contrastRatio(palette.textPrimary, palette.surface), greaterThanOrEqualTo(4.5));

@@ -18,11 +18,14 @@ Future<void> main() async {
 
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
   AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
+  BackgroundSetupPromptStorage bgPromptStorage =
+      InMemoryBackgroundSetupPromptStorage();
 
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
     aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
+    bgPromptStorage = SharedPreferencesBackgroundSetupPromptStorage(preferences);
   } on Object catch (error) {
     debugPrint('TERRA: gagal memuat preferensi lokal: $error');
   }
@@ -46,6 +49,7 @@ Future<void> main() async {
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
         aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
+        backgroundSetupPromptStorageProvider.overrideWithValue(bgPromptStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,

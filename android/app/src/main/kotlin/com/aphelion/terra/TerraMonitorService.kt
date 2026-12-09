@@ -18,7 +18,6 @@ import android.os.Bundle
 import android.os.IBinder
 import android.os.PowerManager
 import android.os.SystemClock
-import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
@@ -57,6 +56,10 @@ class TerraMonitorService : Service() {
 
     private val numberFormat = DecimalFormat(
         "0.0",
+        DecimalFormatSymbols(Locale.forLanguageTag("id-ID")),
+    )
+    private val vibNumberFormat = DecimalFormat(
+        "0.00",
         DecimalFormatSymbols(Locale.forLanguageTag("id-ID")),
     )
 
@@ -128,6 +131,8 @@ class TerraMonitorService : Service() {
     override fun onDestroy() {
         isRunning = false
         detachFirebaseListeners()
+        TerraEmergencyOverlay.cancelPendingSimulation()
+        TerraEmergencyOverlay.dismiss(this)
         super.onDestroy()
     }
 
@@ -265,6 +270,7 @@ class TerraMonitorService : Service() {
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (status == "AMAN") {
+            TerraEmergencyOverlay.dismiss(this)
             manager?.cancel(WASPADA_NOTIF_ID)
             manager?.cancel(BAHAYA_NOTIF_ID)
             return
@@ -276,6 +282,15 @@ class TerraMonitorService : Service() {
         }
 
         if (previousStatus == status) {
+            if (status == "BAHAYA" && TerraEmergencyOverlay.isShowing) {
+                val vibLabel = if (vibDelta != null) "${vibNumberFormat.format(vibDelta)} g" else "-"
+                TerraEmergencyOverlay.updateIfShowing(
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = "Node-01 · LED Merah · Buzzer Aktif",
+                )
+            }
             return
         }
 
@@ -421,14 +436,41 @@ class TerraMonitorService : Service() {
 
         if (isDanger) {
             acquireBriefWakeLock()
-            val canOverlay = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this)
+            val canOverlay = TerraEmergencyOverlay.canDrawOverlays(this)
             val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager
             val keyguardManager = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
             val screenInteractive = powerManager?.isInteractive ?: true
             val isLocked = keyguardManager?.isKeyguardLocked ?: false
 
-            // Jika punya izin overlay atau layar terkunci/mati, langsung buka dialog pop-up BAHAYA ke layar.
-            if (canOverlay || !screenInteractive || isLocked) {
+            // Saat pengguna memakai app lain (mis. TikTok) dan izin overlay aktif,
+            // tampilkan kartu darurat mengambang langsung di atas layar aktif.
+            if (canOverlay && screenInteractive && !isLocked) {
+                val vibLabel = if (vibDelta != null) "${vibNumberFormat.format(vibDelta)} g" else "-"
+                val metaLabel = if (previousStatus != null) {
+                    "Node-01 · $previousStatus -> BAHAYA · LED Merah"
+                } else {
+                    "Node-01 · Status BAHAYA · LED Merah"
+                }
+                val shown = TerraEmergencyOverlay.show(
+                    context = this,
+                    title = "Status BAHAYA",
+                    directive = "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan.",
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = metaLabel,
+                    isSimulation = false,
+                    openTerraIntent = alarmIntent,
+                )
+                if (!shown) {
+                    runCatching {
+                        startActivity(alarmIntent)
+                    }.onFailure { err ->
+                        Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}")
+                    }
+                }
+            } else if (!screenInteractive || isLocked) {
+                TerraEmergencyOverlay.dismiss(this)
                 runCatching {
                     startActivity(alarmIntent)
                 }.onFailure { err ->

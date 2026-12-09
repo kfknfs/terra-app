@@ -39,6 +39,7 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         TerraMonitorService.isAppForeground = true
+        TerraEmergencyOverlay.dismiss(this)
     }
 
     override fun onPause() {
@@ -100,6 +101,21 @@ class MainActivity : FlutterActivity() {
 
                 "openNotificationSettings" -> {
                     result.success(openNotificationSettings())
+                }
+
+                "scheduleTestOverlayAlarm" -> {
+                    val delaySeconds = (call.argument<Int>("delaySeconds") ?: 5).coerceIn(1, 30)
+                    if (!TerraEmergencyOverlay.canDrawOverlays(this)) {
+                        result.success(false)
+                    } else {
+                        TerraEmergencyOverlay.scheduleSimulation(applicationContext, delaySeconds)
+                        result.success(true)
+                    }
+                }
+
+                "dismissEmergencyOverlay" -> {
+                    TerraEmergencyOverlay.dismiss(this)
+                    result.success(true)
                 }
 
                 else -> result.notImplemented()

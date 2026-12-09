@@ -4,8 +4,8 @@ import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/theme/terra_typography.dart';
 
-/// Navigasi bawah monokrom ber-garis atas aktif (`2 px`) dengan label tab
-/// konsisten: Dashboard, Riwayat, Asisten, dan Tentang.
+/// Navigasi bawah dengan garis indikator atas (`2.2 px`) dan aksen biru aktif
+/// untuk tab Dashboard, Riwayat, Asisten, dan Tentang.
 class TerraBottomNavigationBar extends StatelessWidget {
   const TerraBottomNavigationBar({
     super.key,
@@ -91,7 +91,7 @@ class _NavButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
-    final color = selected ? palette.textPrimary : colors.navInactive;
+    final color = selected ? palette.accent : colors.navInactive;
     final duration = TerraMotion.duration(context, TerraMotion.tab);
 
     return Semantics(
@@ -116,7 +116,7 @@ class _NavButton extends StatelessWidget {
                     height: 2.2,
                     margin: const EdgeInsets.only(bottom: 8),
                     decoration: BoxDecoration(
-                      color: palette.textPrimary,
+                      color: palette.accent,
                       borderRadius: BorderRadius.circular(99),
                     ),
                   ),

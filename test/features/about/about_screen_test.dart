@@ -92,6 +92,12 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> openNotificationSettings() async {
     notificationSettingsCalls++;
   }
+
+  @override
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => true;
+
+  @override
+  Future<void> dismissEmergencyOverlay() async {}
 }
 
 void main() {
