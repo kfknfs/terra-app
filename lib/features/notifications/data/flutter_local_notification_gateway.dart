@@ -27,8 +27,10 @@ import '../domain/status_alert_tracker.dart';
 /// `TerraMonitorService` (Foreground Service) untuk tetap memantau RTDB saat
 /// aplikasi ditutup dari Recent Apps (kecuali bila dihentikan lewat Force Stop).
 class FlutterLocalNotificationGateway implements LocalNotificationGateway {
-  FlutterLocalNotificationGateway({FlutterLocalNotificationsPlugin? plugin})
-    : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
+  FlutterLocalNotificationGateway({
+    FlutterLocalNotificationsPlugin? plugin,
+    this.shouldSuppressDisplay,
+  }) : _plugin = plugin ?? FlutterLocalNotificationsPlugin();
 
   static const String waspadaChannelId = 'terra_alert_waspada_v2';
   static const String waspadaChannelName = 'Peringatan WASPADA';
@@ -52,6 +54,10 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
   static const int _flagInsistent = 4;
 
   final FlutterLocalNotificationsPlugin _plugin;
+
+  /// Guard tambahan dari luar: menahan notifikasi Flutter saat aplikasi di
+  /// latar dan layanan native sudah memposting notifikasi yang sama.
+  final bool Function()? shouldSuppressDisplay;
   final StreamController<String?> _tapController =
       StreamController<String?>.broadcast();
   bool _initialized = false;
@@ -64,6 +70,9 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
   /// DAN aplikasi sedang di depan. Di latar, notifikasi tray tetap boleh
   /// tampil agar pengguna tidak kehilangan peringatan.
   bool get _shouldSuppressDisplay {
+    if (shouldSuppressDisplay?.call() == true) {
+      return true;
+    }
     if (!_inAppAlarmVisible) {
       return false;
     }

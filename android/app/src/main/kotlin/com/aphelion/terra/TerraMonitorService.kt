@@ -308,7 +308,7 @@ class TerraMonitorService : Service() {
 
         if (previousStatus == status) {
             if (status == "BAHAYA" && TerraEmergencyOverlay.isShowing) {
-                val vibLabel = if (vibDelta != null) "${vibNumberFormat.format(vibDelta)} g" else "-"
+                val vibLabel = formatVibration(vibDelta)
                 TerraEmergencyOverlay.updateIfShowing(
                     tiltLabel = tiltLabel,
                     moistureLabel = moistLabel,
@@ -412,6 +412,14 @@ class TerraMonitorService : Service() {
 
     companion object {
         private const val TAG = "TerraMonitorService"
+
+        /** Format getaran untuk kartu overlay darurat, aman dipakai lintas thread. */
+        private fun formatVibration(value: Double?): String {
+            if (value == null || value.isNaN()) {
+                return "-"
+            }
+            return String.format(Locale.forLanguageTag("id-ID"), "%.2f g", value)
+        }
         private const val DEFAULT_RTDB_URL =
             "https://terra-aphelion-iot-default-rtdb.asia-southeast1.firebasedatabase.app"
         private const val DATA_STALE_AFTER_MS = 10_000L
@@ -662,7 +670,7 @@ class TerraMonitorService : Service() {
                 // Saat pengguna memakai app lain, tampilkan kartu darurat di atas layar aktif.
                 if (canOverlay && screenInteractive && !isLocked) {
                     val vibration = payloadBundle.getDouble("vibration_delta", Double.NaN)
-                    val vibLabel = if (vibration.isNaN()) "-" else "${DecimalFormat("0.00", DecimalFormatSymbols(Locale.forLanguageTag("id-ID"))).format(vibration)} g"
+                    val vibLabel = formatVibration(vibration)
                     val metaLabel = if (previousStatus != null) {
                         "Node-01 · $previousStatus -> BAHAYA · LED Merah"
                     } else {

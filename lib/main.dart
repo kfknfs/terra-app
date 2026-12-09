@@ -36,9 +36,18 @@ Future<void> main() async {
   final BackgroundMonitorGateway backgroundMonitorGateway = AppConfig.useMock
       ? const NoopBackgroundMonitorGateway()
       : AndroidBackgroundMonitorGateway();
-  // Notifikasi tray memakai channel terpisah dan menahan suara ganda saat
-  // pop-up in-app terlihat (lihat FlutterLocalNotificationGateway).
-  final notificationGateway = FlutterLocalNotificationGateway();
+  // Notifikasi tray memakai channel terpisah, menahan suara ganda saat pop-up
+  // in-app terlihat, dan ditahan saat layanan latar sudah memposting alarm.
+  final notificationGateway = FlutterLocalNotificationGateway(
+    shouldSuppressDisplay: () {
+      if (AppConfig.useMock ||
+          !backgroundMonitorGateway.isMonitoringActiveSync) {
+        return false;
+      }
+      final lifecycle = WidgetsBinding.instance.lifecycleState;
+      return lifecycle != null && lifecycle != AppLifecycleState.resumed;
+    },
+  );
 
   runApp(
     ProviderScope(

@@ -452,6 +452,10 @@ class _MainShellState extends ConsumerState<MainShell>
 
     // Alarm darurat selalu memprioritaskan pop-up keselamatan di atas modal lain.
     _closeActiveUpdateRoute();
+    if (_setupSheetOpen && mounted) {
+      _setupSheetOpen = false;
+      Navigator.of(context, rootNavigator: true).maybePop();
+    }
 
     if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
       unawaited(_triggerHapticSafely(next.currentStatus));
