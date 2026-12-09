@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../../dashboard/domain/terra_status.dart';
-import '../../../dashboard/presentation/widgets/dashboard_card.dart';
 import '../../domain/history_entry.dart';
 
-/// Kartu satu catatan perubahan status mengikuti frame Figma `Riwayat.pdf`.
+/// Baris log kejadian stratigrafi dengan tulang tepi kiri penanda tingkat
+/// status dan kolom angka JetBrains Mono tanpa kotak berlapis.
 class HistoryEntryCard extends StatelessWidget {
   const HistoryEntryCard({
     super.key,
@@ -30,133 +31,130 @@ class HistoryEntryCard extends StatelessWidget {
 
     return Semantics(
       container: true,
-      child: DashboardCard(
-        padding: const EdgeInsets.all(15),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: palette.surface,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: palette.line),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Container(
-                  width: 8,
-                  height: 8,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: accent,
-                  ),
-                ),
-                const SizedBox(width: 8),
+                // Tulang status di sisi kiri membawa informasi semantik tingkat bahaya.
+                Container(width: 3.5, color: accent),
                 Expanded(
-                  child: Row(
-                    children: [
-                      Text(
-                        formatClock(timestamp),
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 14.5,
-                          height: 1.1,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 12, 13, 12),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              formatClock(timestamp),
+                              maxLines: 1,
+                              style: TerraTypography.monoBody(
+                                palette.textPrimary,
+                                size: 13.5,
+                                weight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                secondaryTime,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TerraTypography.monoLabel(
+                                  isLatest
+                                      ? palette.textPrimary
+                                      : palette.textMuted,
+                                  size: 11,
+                                  weight: isLatest
+                                      ? FontWeight.w600
+                                      : FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: statusSoft,
+                                borderRadius: BorderRadius.circular(6),
+                                border: Border.all(
+                                  color: accent.withValues(alpha: 0.30),
+                                ),
+                              ),
+                              child: Text(
+                                entry.statusBaru.label,
+                                maxLines: 1,
+                                style: TerraTypography.monoLabel(
+                                  statusText,
+                                  size: 10.5,
+                                  weight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Text(
-                          secondaryTime,
+                        const SizedBox(height: 5),
+                        Text(
+                          entry.transitionLabel,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.1,
-                            fontWeight: isLatest
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            color: isLatest
-                                ? palette.accent
-                                : palette.textMuted,
+                          style: TerraTypography.caption(
+                            palette.textSecondary,
+                            size: 12,
                           ),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4.5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: statusSoft,
-                    borderRadius: BorderRadius.circular(999),
-                    border: Border.all(color: accent.withValues(alpha: 0.20)),
-                  ),
-                  child: Text(
-                    entry.statusBaru.label,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      height: 1,
-                      fontWeight: FontWeight.w700,
-                      letterSpacing: 0.4,
-                      color: statusText,
+                        const SizedBox(height: 10),
+                        Divider(height: 1, thickness: 1, color: palette.line),
+                        const SizedBox(height: 9),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _MetricColumn(
+                                label: 'Roll',
+                                value: formatAngle(entry.roll),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _MetricColumn(
+                                label: 'Pitch',
+                                value: formatAngle(entry.pitch),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _MetricColumn(
+                                label: 'Lembap',
+                                value: formatPercent(entry.moisture),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: _MetricColumn(
+                                label: 'Getar',
+                                value: formatGram(entry.vibrationGrams),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
                     ),
                   ),
                 ),
               ],
             ),
-            const SizedBox(height: 8),
-            Text(
-              entry.transitionLabel,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.3,
-                color: palette.textSecondary,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-              decoration: BoxDecoration(
-                color: palette.dashboard.cardInner,
-                borderRadius: BorderRadius.circular(14),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _MetricColumn(
-                      label: 'Roll',
-                      value: formatAngle(entry.roll),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _MetricColumn(
-                      label: 'Pitch',
-                      value: formatAngle(entry.pitch),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _MetricColumn(
-                      label: 'Lembap',
-                      value: formatPercent(entry.moisture),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _MetricColumn(
-                      label: 'Getar',
-                      value: formatGram(entry.vibrationGrams),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -203,27 +201,17 @@ class _MetricColumn extends StatelessWidget {
           label,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 10.5,
-            height: 1.2,
-            fontWeight: FontWeight.w500,
-            color: palette.textMuted,
-          ),
+          style: TerraTypography.caption(palette.textMuted, size: 11),
         ),
-        const SizedBox(height: 4),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            maxLines: 1,
-            style: TextStyle(
-              fontSize: 13.5,
-              height: 1.15,
-              fontWeight: FontWeight.w700,
-              color: palette.textPrimary,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+        const SizedBox(height: 3),
+        Text(
+          value,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TerraTypography.monoBody(
+            palette.textPrimary,
+            size: 12.5,
+            weight: FontWeight.w600,
           ),
         ),
       ],

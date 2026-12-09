@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 import '../../../dashboard/domain/terra_status.dart';
 import '../../domain/history_filter.dart';
 
-/// Barisan tombol filter status (Semua, Aman, Waspada, Bahaya) pada Riwayat.
+/// Barisan filter status (Semua, Aman, Waspada, Bahaya) muat 1 baris rapi
+/// tanpa gulir horizontal yang menyembunyikan tombol di layar sempit 360dp.
 class HistoryFilterBar extends StatelessWidget {
   const HistoryFilterBar({
     super.key,
@@ -17,20 +20,19 @@ class HistoryFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SingleChildScrollView(
-      scrollDirection: Axis.horizontal,
-      child: Row(
-        children: [
-          for (var i = 0; i < HistoryFilter.values.length; i++) ...[
-            if (i > 0) const SizedBox(width: 7),
-            _FilterChipButton(
+    return Row(
+      children: [
+        for (var i = 0; i < HistoryFilter.values.length; i++) ...[
+          if (i > 0) const SizedBox(width: 6),
+          Expanded(
+            child: _FilterChipButton(
               filter: HistoryFilter.values[i],
               selected: HistoryFilter.values[i] == selected,
               onTap: () => onSelected(HistoryFilter.values[i]),
             ),
-          ],
+          ),
         ],
-      ),
+      ],
     );
   }
 }
@@ -49,7 +51,6 @@ class _FilterChipButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
     final dotColor = _dotColor(palette, filter.status);
 
     final Color backgroundColor;
@@ -58,17 +59,17 @@ class _FilterChipButton extends StatelessWidget {
 
     if (selected) {
       if (filter.status == null) {
-        backgroundColor = colors.retryButton;
-        borderColor = colors.retryButton;
-        textColor = colors.retryButtonText;
+        backgroundColor = palette.ctaBackground;
+        borderColor = palette.ctaBackground;
+        textColor = palette.ctaForeground;
       } else {
         backgroundColor = _softColor(palette, filter.status!);
         borderColor = dotColor!;
         textColor = _textColor(palette, filter.status!);
       }
     } else {
-      backgroundColor = colors.chipSurface;
-      borderColor = colors.chipBorder;
+      backgroundColor = palette.surface;
+      borderColor = palette.line;
       textColor = palette.textSecondary;
     }
 
@@ -80,44 +81,49 @@ class _FilterChipButton extends StatelessWidget {
         type: MaterialType.transparency,
         child: InkWell(
           onTap: onTap,
-          borderRadius: BorderRadius.circular(999),
+          borderRadius: BorderRadius.circular(8),
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 160),
-            constraints: const BoxConstraints(minHeight: 36),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+            duration: TerraMotion.duration(context, TerraMotion.fast),
+            constraints: const BoxConstraints(minHeight: 40),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            alignment: Alignment.center,
             decoration: BoxDecoration(
               color: backgroundColor,
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: borderColor,
                 width: selected && filter.status != null ? 1.2 : 1,
               ),
             ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                if (dotColor != null) ...[
-                  Container(
-                    width: 6.5,
-                    height: 6.5,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: dotColor,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (dotColor != null) ...[
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: dotColor,
+                      ),
+                    ),
+                    const SizedBox(width: 5),
+                  ],
+                  Text(
+                    filter.label,
+                    maxLines: 1,
+                    style: TerraTypography.caption(
+                      textColor,
+                      size: 11.5,
+                      height: 1,
+                    ).copyWith(
+                      fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                     ),
                   ),
-                  const SizedBox(width: 5.5),
                 ],
-                Text(
-                  filter.label,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-                    color: textColor,
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
         ),

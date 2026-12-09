@@ -341,6 +341,8 @@ void main() {
 
       harness.emit(TerraStatus.aman, seconds: 1);
       await _settle(tester);
+      // Beri waktu animasi keluar rute dialog (TerraMotion.modal = 280 ms).
+      await tester.pump(const Duration(milliseconds: 350));
 
       expect(harness.sound.stopCount, greaterThan(stopBefore));
       expect(

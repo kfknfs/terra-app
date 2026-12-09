@@ -5,48 +5,45 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/config/app_config.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../auth/domain/app_user.dart';
-import '../domain/dashboard_view_state.dart';
 import '../providers/dashboard_providers.dart';
-import 'dashboard_style.dart';
-import 'widgets/dashboard_air_card.dart';
 import 'widgets/dashboard_connection_card.dart';
 import 'widgets/dashboard_debug_panel.dart';
-import 'widgets/dashboard_footer_info.dart';
 import 'widgets/dashboard_header.dart';
 import 'widgets/dashboard_hero.dart';
 import 'widgets/dashboard_metric_grid.dart';
-import 'widgets/dashboard_moisture_card.dart';
-import 'widgets/dashboard_status_meaning_card.dart';
-import 'widgets/dashboard_tilt_card.dart';
 import 'widgets/dashboard_trend_card.dart';
-import 'widgets/dashboard_vibration_card.dart';
 
-/// Layar Dashboard lengkap dengan enam kondisi tampilan.
-///
-/// Susunan bagian mengikuti varian desain per kondisi: data usang dan
-/// koneksi terputus menyembunyikan Sensor Getaran serta Arti Status, sedangkan
-/// menunggu data mengganti detail sensor dengan Status Koneksi.
+/// Layar Dashboard utama TERRA bebas duplikasi:
+/// 1. Bar atas ramping (identitas node + kesegaran & latensi)
+/// 2. Pelat Hero Klinometer Lereng (status solid + penampang real-time + LED/buzzer)
+/// 3. Matriks Telemetri Hairline 2x2 + baris Udara DHT22 & Diagnostik 3D
+/// 4. Grafik Seismograf 5 Menit berskala terpisah + touch-to-scrub
 class DashboardScreen extends ConsumerWidget {
-  const DashboardScreen({super.key, required this.user});
+  const DashboardScreen({super.key, required this.user, this.onOpenAbout});
 
   final AppUser user;
+  final VoidCallback? onOpenAbout;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(dashboardViewModelProvider);
     final palette = TerraPalette.of(context);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: dashboardPageGradient(palette, state.condition),
-      ),
+    return ColoredBox(
+      color: palette.background,
       child: SafeArea(
         bottom: false,
         child: ListView(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
           children: [
-            DashboardHeader(user: user, condition: state.condition),
-            const SizedBox(height: 16),
+            DashboardHeader(
+              user: user,
+              condition: state.condition,
+              dataAge: state.dataAge,
+              latency: state.latency,
+              onAvatarTap: onOpenAbout,
+            ),
+            const SizedBox(height: 14),
             DashboardHero(
               state: state,
               onRetry: () =>
@@ -54,11 +51,12 @@ class DashboardScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 12),
             DashboardMetricGrid(state: state),
+            if (state.condition.isWaiting) ...[
+              const SizedBox(height: 12),
+              const DashboardConnectionCard(),
+            ],
             const SizedBox(height: 12),
             DashboardTrendCard(state: state),
-            ..._conditionSections(state),
-            const SizedBox(height: 12),
-            DashboardFooterInfo(state: state),
             if (kDebugMode && AppConfig.useMock) ...[
               const SizedBox(height: 12),
               const DashboardDebugPanel(),
@@ -67,44 +65,5 @@ class DashboardScreen extends ConsumerWidget {
         ),
       ),
     );
-  }
-
-  List<Widget> _conditionSections(DashboardViewState state) {
-    final condition = state.condition;
-
-    if (condition.isLive) {
-      return [
-        const SizedBox(height: 12),
-        DashboardTiltCard(state: state),
-        const SizedBox(height: 12),
-        DashboardVibrationCard(state: state),
-        const SizedBox(height: 12),
-        DashboardMoistureCard(state: state),
-        const SizedBox(height: 12),
-        DashboardAirCard(state: state),
-        const SizedBox(height: 12),
-        DashboardStatusMeaningCard(activeStatus: condition.status),
-      ];
-    }
-
-    if (condition.isWaiting) {
-      return [
-        const SizedBox(height: 12),
-        const DashboardConnectionCard(),
-        const SizedBox(height: 12),
-        const DashboardStatusMeaningCard(activeStatus: null),
-      ];
-    }
-
-    // Data usang dan koneksi terputus: detail sensor tanpa getaran dan tanpa
-    // Arti Status, karena status lama tidak boleh dianggap kondisi saat ini.
-    return [
-      const SizedBox(height: 12),
-      DashboardTiltCard(state: state),
-      const SizedBox(height: 12),
-      DashboardMoistureCard(state: state),
-      const SizedBox(height: 12),
-      DashboardAirCard(state: state),
-    ];
   }
 }

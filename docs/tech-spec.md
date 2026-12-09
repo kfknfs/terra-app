@@ -22,7 +22,7 @@ TERRA (Tracking Earth Risk & Real-time Alert) adalah aplikasi Android untuk mema
 
 ## 2. Ruang Lingkup
 
-**Dalam lingkup:** login Google, Dashboard dengan 6 kondisi (Live per status, Menunggu data, Koneksi terputus, Data usang), Riwayat, Tentang (tema, profil, keluar), notifikasi lokal saat aplikasi berjalan, tema Gelap/Terang/Sistem.
+**Dalam lingkup:** login Google, Dashboard dengan 6 kondisi (Live per status, Menunggu data, Koneksi terputus, Data usang), Riwayat, Asisten AI TERRA (analisis sensor real-time, ringkasan riwayat 24 jam, dan panduan mitigasi via Gemini API `--dart-define=GEMINI_API_KEY` dengan fallback lokal), Tentang (tema, pemantauan latar, profil, keluar), notifikasi lokal, dan tema Gelap/Terang/Sistem.
 
 **Di luar lingkup untuk sekarang:**
 
@@ -127,7 +127,7 @@ Pilihan tema: Terang, Gelap, Sistem (default Sistem), disimpan di perangkat. Tek
 7. **Sensor Kelembapan Tanah:** nilai dan bar 0 sampai 100.
 8. **Ambang Batas Status:** kartu penjelas tiga level.
 9. **Latensi dan Update terakhir.**
-10. **Bottom navigation:** Dashboard, Riwayat, Tentang.
+10. **Bottom navigation:** Dashboard, Riwayat, Asisten, Tentang.
 
 ### 5.3 Koreksi Figma yang perlu dilakukan (karena data dan sensor berubah)
 

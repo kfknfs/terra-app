@@ -2,10 +2,13 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
+import '../../ai_agent/presentation/ai_agent_screen.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
@@ -17,13 +20,14 @@ import '../../notifications/domain/status_alert_tracker.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../notifications/providers/warning_sound_provider.dart';
+import '../../updater/presentation/app_update_dialog.dart';
+import '../../updater/providers/app_update_providers.dart';
 import 'widgets/terra_bottom_nav.dart';
 
 /// Kerangka navigasi utama setelah pengguna masuk.
 ///
-/// [IndexedStack] menjaga Dashboard dan pemantauan notifikasi tetap hidup saat
-/// berpindah tab, sehingga timer kesegaran data, grafik tren, dan peringatan
-/// status tetap aktif lintas tab.
+/// [TerraTabViewport] menjaga Dashboard dan pemantauan notifikasi tetap hidup
+/// saat berpindah tab sambil memberi transisi halus antar halaman.
 class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key, required this.user});
 
@@ -36,8 +40,11 @@ class MainShell extends ConsumerStatefulWidget {
 class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
   int _index = 0;
+  final Set<int> _visitedTabs = <int>{0};
   bool _alarmDialogOpen = false;
+  bool _updateDialogOpen = false;
   RawDialogRoute<void>? _alarmRoute;
+  RawDialogRoute<void>? _updateRoute;
   StreamSubscription<String?>? _notifTapSub;
   StreamSubscription<Map<String, Object?>>? _nativeAlarmSub;
   late final AlarmSoundGateway _soundGateway;
@@ -89,6 +96,11 @@ class _MainShellState extends ConsumerState<MainShell>
         }
         _scheduleOpenAlarmDialog();
       }
+      unawaited(
+        ref.read(appUpdateControllerProvider.notifier).checkForUpdate(
+              silent: true,
+            ),
+      );
     });
   }
 
@@ -118,7 +130,7 @@ class _MainShellState extends ConsumerState<MainShell>
       return;
     }
     final status = ref.read(backgroundMonitorStatusProvider);
-    if (status.isSupported && status.monitorEnabled) {
+    if (status.isSupported && status.monitorEnabled && !status.isRunning) {
       await bgGateway.startMonitoring();
       if (mounted) {
         await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
@@ -137,10 +149,20 @@ class _MainShellState extends ConsumerState<MainShell>
     ref.read(activeAlarmAlertProvider.notifier).show(alert);
   }
 
+  void _selectTab(int index) {
+    if (mounted && index != _index) {
+      setState(() {
+        _index = index;
+        _visitedTabs.add(index);
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     ref.watch(statusAlertCoordinatorProvider);
+    final updateState = ref.watch(appUpdateControllerProvider);
 
     ref.listen<StatusAlertNotification?>(activeAlarmAlertProvider, (
       previous,
@@ -163,23 +185,73 @@ class _MainShellState extends ConsumerState<MainShell>
       }
     });
 
-    return Scaffold(
-      backgroundColor: palette.background,
-      body: IndexedStack(
-        index: _index,
-        children: [
-          DashboardScreen(user: widget.user),
-          HistoryScreen(user: widget.user),
-          AboutScreen(user: widget.user),
-        ],
-      ),
-      bottomNavigationBar: TerraBottomNavigationBar(
-        index: _index,
-        onChanged: (index) {
-          if (index != _index) {
-            setState(() => _index = index);
+    ref.listen<AppUpdateState>(appUpdateControllerProvider, (previous, next) {
+      final hasAlarm = ref.read(activeAlarmAlertProvider) != null;
+      if (!next.shouldPresentPrompt || hasAlarm || _alarmDialogOpen) {
+        if (!next.shouldPresentPrompt) {
+          _closeActiveUpdateRoute();
+        }
+        return;
+      }
+
+      if (!_updateDialogOpen && mounted) {
+        _scheduleOpenUpdateDialog();
+      }
+    });
+
+    final isDark = palette.brightness == Brightness.dark;
+    final overlayStyle =
+        (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
+            .copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: palette.dashboard.navSurface,
+              systemNavigationBarDividerColor: palette.dashboard.navBorder,
+              systemNavigationBarIconBrightness: isDark
+                  ? Brightness.light
+                  : Brightness.dark,
+            );
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: PopScope(
+        canPop: _index == 0,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop && _index != 0) {
+            _selectTab(0);
           }
         },
+        child: Scaffold(
+          backgroundColor: palette.background,
+          body: TerraTabViewport(
+            index: _index,
+            children: [
+              DashboardScreen(
+                user: widget.user,
+                onOpenAbout: () => _selectTab(3),
+              ),
+              _visitedTabs.contains(1)
+                  ? HistoryScreen(
+                      user: widget.user,
+                      onOpenAbout: () => _selectTab(3),
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(2)
+                  ? AiAgentScreen(
+                      user: widget.user,
+                      onOpenAbout: () => _selectTab(3),
+                    )
+                  : const SizedBox.shrink(),
+              _visitedTabs.contains(3)
+                  ? AboutScreen(user: widget.user)
+                  : const SizedBox.shrink(),
+            ],
+          ),
+          bottomNavigationBar: TerraBottomNavigationBar(
+            index: _index,
+            showAboutBadge: updateState.hasAvailableUpdate,
+            onChanged: _selectTab,
+          ),
+        ),
       ),
     );
   }
@@ -208,6 +280,29 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  void _scheduleOpenUpdateDialog() {
+    if (_updateDialogOpen || _alarmDialogOpen || !mounted) {
+      return;
+    }
+    _updateDialogOpen = true;
+
+    final phase = SchedulerBinding.instance.schedulerPhase;
+    if (phase == SchedulerPhase.persistentCallbacks) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted ||
+            _alarmDialogOpen ||
+            ref.read(activeAlarmAlertProvider) != null ||
+            !ref.read(appUpdateControllerProvider).shouldPresentPrompt) {
+          _updateDialogOpen = false;
+          return;
+        }
+        unawaited(_showUpdateDialog());
+      });
+    } else {
+      unawaited(_showUpdateDialog());
+    }
+  }
+
   void _closeActiveAlarmRoute() {
     final route = _alarmRoute;
     if (route == null || !mounted || !route.isActive) {
@@ -222,13 +317,27 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  void _closeActiveUpdateRoute() {
+    final route = _updateRoute;
+    if (route == null || !mounted || !route.isActive) {
+      return;
+    }
+
+    final navigator = Navigator.of(context, rootNavigator: true);
+    if (route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
+    }
+  }
+
   Future<void> _showAlarmDialog() async {
-    final route = RawDialogRoute<void>(
+    final route = TerraMotion.buildModalRoute<void>(
+      context,
       barrierDismissible: false,
       barrierLabel: 'Peringatan status',
-      barrierColor: Colors.black.withValues(alpha: 0.72),
-      transitionDuration: const Duration(milliseconds: 280),
-      pageBuilder: (dialogContext, _, _) => StatusAlarmDialog(
+      barrierAlpha: 0.72,
+      builder: (_) => StatusAlarmDialog(
         isOnDashboard: _index == 0,
         onOpenDashboard: () {
           if (mounted && _index != 0) {
@@ -236,32 +345,6 @@ class _MainShellState extends ConsumerState<MainShell>
           }
         },
       ),
-      transitionBuilder: (dialogContext, animation, _, child) {
-        final reduceMotion = MediaQuery.disableAnimationsOf(dialogContext);
-        return AnimatedBuilder(
-          animation: animation,
-          child: child,
-          builder: (_, builtChild) {
-            final isReverse =
-                animation.status == AnimationStatus.reverse ||
-                animation.status == AnimationStatus.dismissed;
-            final curve = isReverse ? Curves.easeInCubic : Curves.easeOutCubic;
-            final t = curve.transform(animation.value).clamp(0.0, 1.0);
-            final faded = FadeTransition(
-              opacity: AlwaysStoppedAnimation<double>(t),
-              child: builtChild,
-            );
-            if (reduceMotion) {
-              return faded;
-            }
-            final minScale = isReverse ? 0.99 : 0.98;
-            return Transform.scale(
-              scale: minScale + (1.0 - minScale) * t,
-              child: faded,
-            );
-          },
-        );
-      },
     );
     _alarmRoute = route;
     final bgGateway = ref.read(backgroundMonitorGatewayProvider);
@@ -278,6 +361,25 @@ class _MainShellState extends ConsumerState<MainShell>
       unawaited(bgGateway.clearLockScreenFlags());
       if (mounted && ref.read(activeAlarmAlertProvider) != null) {
         ref.read(activeAlarmAlertProvider.notifier).dismiss();
+      }
+    }
+  }
+
+  Future<void> _showUpdateDialog() async {
+    final route = TerraMotion.buildModalRoute<void>(
+      context,
+      barrierDismissible: false,
+      barrierLabel: 'Pembaruan aplikasi',
+      barrierAlpha: 0.64,
+      builder: (_) => const AppUpdateDialog(),
+    );
+    _updateRoute = route;
+    try {
+      await Navigator.of(context, rootNavigator: true).push(route);
+    } finally {
+      _updateDialogOpen = false;
+      if (identical(_updateRoute, route)) {
+        _updateRoute = null;
       }
     }
   }
@@ -303,6 +405,9 @@ class _MainShellState extends ConsumerState<MainShell>
       _closeActiveAlarmRoute();
       return;
     }
+
+    // Alarm darurat selalu memprioritaskan pop-up keselamatan di atas modal lain.
+    _closeActiveUpdateRoute();
 
     if (!_alarmDialogOpen || previous?.currentStatus != next.currentStatus) {
       unawaited(_triggerHapticSafely(next.currentStatus));

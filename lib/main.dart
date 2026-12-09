@@ -1,12 +1,13 @@
-import 'package:firebase_core/firebase_core.dart';
-import 'package:firebase_database/firebase_database.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app.dart';
+import 'core/bootstrap/app_bootstrap.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/theme_mode_provider.dart';
+import 'features/ai_agent/domain/ai_draft_storage.dart';
+import 'features/ai_agent/providers/ai_agent_providers.dart';
 import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
@@ -16,64 +17,43 @@ import 'features/notifications/providers/warning_sound_provider.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  Object? startupError;
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
   WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
+  AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
 
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
     warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
+    aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
   } on Object catch (error) {
-    debugPrint('TERRA: gagal memuat pilihan tema tersimpan: $error');
-  }
-
-  if (AppConfig.useMock) {
-    debugPrint('TERRA: mode MOCK aktif, Firebase tidak diinisialisasi.');
-  } else {
-    try {
-      await Firebase.initializeApp();
-
-      // Cache pembacaan terakhir agar Dashboard masih punya data tersimpan
-      // saat ponsel kehilangan koneksi (varian "Koneksi terputus").
-      // Guard terpisah mencegah error bila TerraMonitorService lebih dulu
-      // mengaktifkan persistence di proses yang sama.
-      final database = FirebaseDatabase.instance;
-      try {
-        database.setPersistenceEnabled(true);
-      } on Object catch (error) {
-        debugPrint('TERRA: persistence Firebase sudah aktif: $error');
-      }
-      await database.ref('realtime').keepSynced(true);
-      await database
-          .ref('history')
-          .orderByChild('timestamp')
-          .limitToLast(10)
-          .keepSynced(true);
-    } catch (error, stackTrace) {
-      startupError = error;
-      debugPrint('TERRA: gagal menginisialisasi Firebase: $error');
-      debugPrintStack(stackTrace: stackTrace);
-    }
+    debugPrint('TERRA: gagal memuat preferensi lokal: $error');
   }
 
   final BackgroundMonitorGateway backgroundMonitorGateway = AppConfig.useMock
       ? const NoopBackgroundMonitorGateway()
       : AndroidBackgroundMonitorGateway();
+  // Notifikasi tray memakai channel terpisah dan menahan suara ganda saat
+  // pop-up in-app terlihat (lihat FlutterLocalNotificationGateway).
   final notificationGateway = FlutterLocalNotificationGateway();
-  await notificationGateway.initialize();
 
   runApp(
     ProviderScope(
       overrides: [
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
         warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
+        aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,
         ),
       ],
-      child: TerraApp(startupError: startupError),
+      child: TerraApp(
+        bootstrapTask: (onStage) => initializeTerraServices(
+          notificationGateway: notificationGateway,
+          onStage: onStage,
+        ),
+      ),
     ),
   );
 }

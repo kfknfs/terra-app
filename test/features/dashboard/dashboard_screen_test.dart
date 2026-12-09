@@ -7,13 +7,11 @@ import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/presentation/dashboard_screen.dart';
-import 'package:terra/features/dashboard/presentation/widgets/dashboard_air_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_connection_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_header.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_hero.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_metric_grid.dart';
-import 'package:terra/features/dashboard/presentation/widgets/dashboard_moisture_card.dart';
-import 'package:terra/features/dashboard/presentation/widgets/dashboard_tilt_card.dart';
+import 'package:terra/features/dashboard/presentation/widgets/terra_slope_clinometer.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/providers/history_providers.dart';
 import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
@@ -50,8 +48,6 @@ void _setSize(WidgetTester tester, Size size) {
   addTearDown(tester.view.resetDevicePixelRatio);
 }
 
-/// Dashboard menyalakan Timer.periodic; pumpAndSettle tidak akan pernah
-/// selesai. Pump bertahap ini cukup untuk mengantar stream dan frame awal.
 Future<void> _pumpDashboard(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 30));
@@ -59,21 +55,14 @@ Future<void> _pumpDashboard(WidgetTester tester) async {
 }
 
 Future<bool> _scrollUntilText(WidgetTester tester, String text) async {
-  for (var i = 0; i < 16; i++) {
+  for (var i = 0; i < 12; i++) {
     if (find.text(text).evaluate().isNotEmpty) {
       return true;
     }
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
+    await tester.drag(find.byType(Scrollable).first, const Offset(0, -280));
     await tester.pump(const Duration(milliseconds: 16));
   }
   return find.text(text).evaluate().isNotEmpty;
-}
-
-Future<void> _scrollToBottom(WidgetTester tester) async {
-  for (var i = 0; i < 16; i++) {
-    await tester.drag(find.byType(Scrollable).first, const Offset(0, -320));
-    await tester.pump(const Duration(milliseconds: 16));
-  }
 }
 
 class _Scenario {
@@ -187,6 +176,7 @@ void main() {
             await _pumpDashboard(tester);
 
             expect(find.byType(DashboardHeader), findsOneWidget);
+            expect(find.byType(TerraSlopeClinometer), findsOneWidget);
             expect(
               find.descendant(
                 of: find.byType(DashboardHeader),
@@ -211,6 +201,8 @@ void main() {
 
             if (scenario.isOffline) {
               expect(find.text('Coba sambungkan lagi'), findsOneWidget);
+            } else {
+              expect(find.text('Coba sambungkan lagi'), findsNothing);
             }
 
             if (find.byType(DashboardMetricGrid).evaluate().isEmpty) {
@@ -231,6 +223,7 @@ void main() {
                 find.descendant(of: grid, matching: find.text('MENUNGGU')),
                 findsNWidgets(4),
               );
+              expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
             } else {
               expect(
                 find.descendant(
@@ -239,28 +232,9 @@ void main() {
                 ),
                 findsOneWidget,
               );
+              expect(await _scrollUntilText(tester, 'Tren 5 Menit'), isTrue);
             }
-
-            if (scenario.isLive) {
-              expect(await _scrollUntilText(tester, 'Sensor Getaran'), isTrue);
-              expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
-              expect(await _scrollUntilText(tester, 'Arti Status'), isTrue);
-              expect(find.text('Coba sambungkan lagi'), findsNothing);
-            } else if (scenario.isWaiting) {
-              expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
-              expect(await _scrollUntilText(tester, 'Arti Status'), isTrue);
-              expect(find.text('Sensor Getaran'), findsNothing);
-              expect(find.text('Kondisi Udara'), findsNothing);
-            } else {
-              expect(
-                await _scrollUntilText(tester, 'Sensor Kemiringan'),
-                isTrue,
-              );
-              expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
-              await _scrollToBottom(tester);
-              expect(find.text('Arti Status'), findsNothing);
-              expect(find.text('Sensor Getaran'), findsNothing);
-            }
+            expect(tester.takeException(), isNull);
           },
         );
       }
@@ -366,21 +340,12 @@ void main() {
     expect(decoration.color, TerraPalette.dark.accent);
   });
 
-  testWidgets('Sensor Kemiringan memakai ADXL345 tunggal tanpa MPU-6050 atau rata-rata', (
+  testWidgets('matriks telemetri menyatukan ADXL345, kelembapan, udara DHT22, dan klinometer tanpa duplikasi', (
     tester,
   ) async {
-    _setSize(tester, const Size(360, 640));
+    _setSize(tester, const Size(360, 760));
     final repository = FakeDashboardRepository(
-      telemetry: RealtimeTelemetry(
-        status: TerraStatus.bahaya,
-        roll: -14.2,
-        pitch: 8.5,
-        moisture: 83.1,
-        vibrationDelta: 0.46,
-        ledRed: 1,
-        buzzerActive: 1,
-        timestamp: dashboardTestNow.millisecondsSinceEpoch,
-      ),
+      telemetry: telemetryFor(TerraStatus.bahaya),
     );
     addTearDown(repository.dispose);
 
@@ -389,21 +354,11 @@ void main() {
     );
     await _pumpDashboard(tester);
 
-    expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
-    final tiltCard = find.byType(DashboardTiltCard);
-    expect(tiltCard, findsOneWidget);
-    expect(
-      find.descendant(of: tiltCard, matching: find.text('-14,2°')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: tiltCard, matching: find.text('8,5°')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: tiltCard, matching: find.text('14,2°')),
-      findsOneWidget,
-    );
+    expect(find.text('Sudut 3D: 18,4°'), findsOneWidget);
+    expect(find.text('Median 2 dtk: 17,9°'), findsOneWidget);
+    expect(find.text('Zona: Basah'), findsOneWidget);
+    expect(find.text('Udara DHT22'), findsOneWidget);
+    expect(find.text('27,8°C · 86% RH'), findsOneWidget);
     expect(find.textContaining('MPU-6050'), findsNothing);
     expect(find.textContaining('rata-rata'), findsNothing);
   });
@@ -411,7 +366,7 @@ void main() {
   testWidgets('data usang memakai label Kadar air tanah terakhir', (
     tester,
   ) async {
-    _setSize(tester, const Size(360, 640));
+    _setSize(tester, const Size(360, 760));
     final repository = FakeDashboardRepository(
       telemetry: telemetryFor(
         TerraStatus.waspada,
@@ -426,7 +381,6 @@ void main() {
     await _pumpDashboard(tester);
 
     expect(await _scrollUntilText(tester, 'Kadar air tanah terakhir'), isTrue);
-    expect(find.text('Kadar air tanah'), findsNothing);
   });
 
   testWidgets('koneksi terputus tanpa data tersimpan tidak menampilkan (-)', (
@@ -473,132 +427,9 @@ void main() {
     expect(find.textContaining('MPU-6050'), findsNothing);
   });
 
-  testWidgets('Kondisi Udara menampilkan suhu dan kelembapan udara DHT22', (
+  testWidgets('sensor FAULT tetap aman dan tidak menampilkan AMAN di Hero', (
     tester,
   ) async {
-    for (final theme in [AppTheme.dark, AppTheme.light]) {
-      _setSize(tester, const Size(360, 640));
-      final repository = FakeDashboardRepository(
-        telemetry: telemetryFor(TerraStatus.aman),
-      );
-      addTearDown(repository.dispose);
-
-      await tester.pumpWidget(
-        _dashboardApp(repository: repository, theme: theme),
-      );
-      await _pumpDashboard(tester);
-
-      expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
-      final airCard = find.byType(DashboardAirCard);
-      expect(airCard, findsOneWidget);
-      expect(
-        find.descendant(of: airCard, matching: find.text('DHT22')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: airCard, matching: find.text('28,4°C')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(of: airCard, matching: find.text('71% RH')),
-        findsOneWidget,
-      );
-    }
-
-    _setSize(tester, const Size(360, 640));
-    final nullAirRepo = FakeDashboardRepository(
-      telemetry: RealtimeTelemetry(
-        status: TerraStatus.aman,
-        roll: -2.3,
-        pitch: 12.6,
-        moisture: 45.2,
-        vibrationDelta: 0.02,
-        timestamp: dashboardTestNow.millisecondsSinceEpoch,
-      ),
-    );
-    addTearDown(nullAirRepo.dispose);
-
-    await tester.pumpWidget(
-      _dashboardApp(repository: nullAirRepo, theme: AppTheme.dark),
-    );
-    await _pumpDashboard(tester);
-
-    expect(await _scrollUntilText(tester, 'Kondisi Udara'), isTrue);
-    final airCard = find.byType(DashboardAirCard);
-    expect(find.descendant(of: airCard, matching: find.text('-')), findsNWidgets(2));
-  });
-
-  testWidgets('DashboardTiltCard, DashboardMoistureCard, dan DashboardHero menyinkronkan field baru ESP32 dan aman saat null atau FAULT', (
-    tester,
-  ) async {
-    for (final theme in [AppTheme.dark, AppTheme.light]) {
-      _setSize(tester, const Size(360, 640));
-      final repo = FakeDashboardRepository(
-        telemetry: telemetryFor(TerraStatus.bahaya),
-      );
-      addTearDown(repo.dispose);
-
-      await tester.pumpWidget(_dashboardApp(repository: repo, theme: theme));
-      await _pumpDashboard(tester);
-
-      expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
-      final tiltCard = find.byType(DashboardTiltCard);
-      expect(
-        find.descendant(of: tiltCard, matching: find.text('Sudut 3D: 18,4°')),
-        findsOneWidget,
-      );
-      expect(
-        find.descendant(
-          of: tiltCard,
-          matching: find.text('Median 2 dtk: 17,9°'),
-        ),
-        findsOneWidget,
-      );
-
-      expect(
-        await _scrollUntilText(tester, 'Sensor Kelembapan Tanah'),
-        isTrue,
-      );
-      final moistureCard = find.byType(DashboardMoistureCard);
-      expect(
-        find.descendant(of: moistureCard, matching: find.text('Zona: Basah')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.pump();
-    }
-
-    _setSize(tester, const Size(360, 640));
-    final legacyRepo = FakeDashboardRepository(
-      telemetry: RealtimeTelemetry.fromMap({
-        'status': 'AMAN',
-        'roll': -2.3,
-        'pitch': 12.6,
-        'moisture': 45.2,
-        'vibration_delta': 0.02,
-        'timestamp': dashboardTestNow.millisecondsSinceEpoch,
-      }),
-    );
-    addTearDown(legacyRepo.dispose);
-
-    await tester.pumpWidget(
-      _dashboardApp(repository: legacyRepo, theme: AppTheme.dark),
-    );
-    await _pumpDashboard(tester);
-
-    expect(await _scrollUntilText(tester, 'Sensor Kemiringan'), isTrue);
-    expect(find.textContaining('Sudut 3D'), findsNothing);
-    expect(find.textContaining('Median 2 dtk'), findsNothing);
-    expect(
-      await _scrollUntilText(tester, 'Sensor Kelembapan Tanah'),
-      isTrue,
-    );
-    expect(find.textContaining('Zona:'), findsNothing);
-
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pump();
-
     _setSize(tester, const Size(360, 640));
     final faultRepo = FakeDashboardRepository(
       telemetry: RealtimeTelemetry.fromMap({

@@ -5,11 +5,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:terra/core/bootstrap/terra_splash_gate.dart';
 import 'package:terra/core/config/threshold_config.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_gateway.dart';
+import 'package:terra/features/ai_agent/domain/terra_ai_models.dart';
+import 'package:terra/features/ai_agent/presentation/ai_agent_screen.dart';
+import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/presentation/login_screen.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
@@ -30,6 +35,9 @@ import 'package:terra/features/notifications/presentation/status_alarm_dialog.da
 import 'package:terra/features/notifications/providers/notification_providers.dart';
 import 'package:terra/features/notifications/providers/warning_sound_provider.dart';
 import 'package:terra/features/shell/presentation/widgets/terra_bottom_nav.dart';
+import 'package:terra/features/updater/domain/app_update_info.dart';
+import 'package:terra/features/updater/presentation/app_update_dialog.dart';
+import 'package:terra/features/updater/providers/app_update_providers.dart';
 
 final DateTime _previewNow = DateTime(2026, 11, 20, 14, 32, 7);
 bool _fontsLoaded = false;
@@ -125,6 +133,35 @@ Future<void> _loadRealFonts() async {
     await icons.load();
   }
 
+  Future<void> loadBundle(String family, List<String> files) async {
+    final loader = FontLoader(family);
+    var loadedAny = false;
+    for (final name in files) {
+      final f = File('assets${sep}fonts$sep$name');
+      if (f.existsSync()) {
+        final bytes = f.readAsBytesSync();
+        loader.addFont(Future<ByteData>.value(ByteData.sublistView(bytes)));
+        loadedAny = true;
+      }
+    }
+    if (loadedAny) {
+      await loader.load();
+    }
+  }
+
+  await loadBundle('IBMPlexSans', const [
+    'IBMPlexSans-Regular.ttf',
+    'IBMPlexSans-Medium.ttf',
+    'IBMPlexSans-SemiBold.ttf',
+    'IBMPlexSans-Bold.ttf',
+  ]);
+  await loadBundle('JetBrainsMono', const [
+    'JetBrainsMono-Regular.ttf',
+    'JetBrainsMono-Medium.ttf',
+    'JetBrainsMono-SemiBold.ttf',
+    'JetBrainsMono-Bold.ttf',
+  ]);
+
   _fontsLoaded = true;
 }
 
@@ -134,7 +171,9 @@ Future<void> _pumpAndWarm(WidgetTester tester) async {
   await tester.runAsync(
     () => Future<void>.delayed(const Duration(milliseconds: 80)),
   );
-  await tester.pump(const Duration(milliseconds: 30));
+  await tester.pump(const Duration(milliseconds: 160));
+  await tester.pump(const Duration(milliseconds: 200));
+  await tester.pump(const Duration(milliseconds: 120));
 }
 
 void _configurePhoneViewport(WidgetTester tester, {double height = 1600}) {
@@ -251,6 +290,10 @@ Widget _shellPreviewApp({
   StatusAlertNotification? notificationOverlay,
   StatusAlertNotification? popupAlarmOverlay,
   BackgroundMonitorGateway? backgroundMonitorGateway,
+  TerraAiGateway? aiGateway,
+  AiAgentState? aiInitialState,
+  bool showAboutBadge = false,
+  Widget? customOverlay,
 }) {
   return ProviderScope(
     overrides: [
@@ -272,6 +315,11 @@ Widget _shellPreviewApp({
       warningSoundStorageProvider.overrideWithValue(
         InMemoryWarningSoundStorage(),
       ),
+      if (aiGateway != null) terraAiGatewayProvider.overrideWithValue(aiGateway),
+      if (aiInitialState != null)
+        aiAgentControllerProvider.overrideWith(
+          () => _PreviewAiAgentController(aiInitialState),
+        ),
     ],
     child: MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -284,9 +332,25 @@ Widget _shellPreviewApp({
             body: body,
             bottomNavigationBar: TerraBottomNavigationBar(
               index: navIndex,
+              showAboutBadge: showAboutBadge,
               onChanged: (_) {},
             ),
           );
+          if (customOverlay != null) {
+            return Stack(
+              children: [
+                scaffold,
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: ColoredBox(
+                      color: Colors.black.withValues(alpha: 0.64),
+                    ),
+                  ),
+                ),
+                Center(child: customOverlay),
+              ],
+            );
+          }
           if (popupAlarmOverlay != null) {
             return _withPopupAlarmOverlay(
               scaffold,
@@ -627,7 +691,7 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
@@ -648,7 +712,7 @@ void main() {
 
   testWidgets('render preview Dashboard AMAN (Terang)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
 
     await tester.pumpWidget(
@@ -669,7 +733,7 @@ void main() {
 
   testWidgets('render preview Dashboard BAHAYA (Gelap)', (tester) async {
     await _loadRealFonts();
-    _configurePhoneViewport(tester, height: 4480);
+    _configurePhoneViewport(tester, height: 2160);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
 
     await tester.pumpWidget(
@@ -685,6 +749,27 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/dashboard_bahaya_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Dashboard BAHAYA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 2160);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.bahaya);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: const DashboardScreen(user: user),
+        dashboardRepository: dashRepo,
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/dashboard_bahaya_light.png'),
     );
   });
 
@@ -818,7 +903,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -830,6 +915,31 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Tentang (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 3,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.light),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_light.png'),
     );
   });
 
@@ -845,7 +955,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -886,7 +996,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 2,
+        navIndex: 3,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -912,6 +1022,50 @@ void main() {
     await expectLater(
       find.byType(MaterialApp),
       matchesGoldenFile('../build/ui_previews/tentang_bg_monitor_light.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Asisten AI (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 2,
+        body: const AiAgentScreen(user: user),
+        dashboardRepository: dashRepo,
+        aiInitialState: _previewAiState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/asisten_ai_light.png'),
     );
   });
 
@@ -1197,4 +1351,181 @@ void main() {
       ),
     );
   });
+
+  testWidgets('render preview Tentang Updater & Changelog (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 2200);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        themeModeStorage: InMemoryThemeModeStorage(ThemeMode.dark),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await tester.drag(find.byType(ListView), const Offset(0, -480));
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/tentang_updater_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Modal Auto-Updater (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        customOverlay: AppUpdateDialog(overrideState: _previewUpdateState()),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/modal_updater_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Modal Auto-Updater (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+    const dashRepo = _StaticDashboardRepository();
+    final authRepo = MockAuthRepository(initialUser: user);
+    addTearDown(authRepo.dispose);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 3,
+        showAboutBadge: true,
+        body: const AboutScreen(user: user),
+        dashboardRepository: dashRepo,
+        authRepository: authRepo,
+        customOverlay: AppUpdateDialog(overrideState: _previewUpdateState()),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/modal_updater_light.png'),
+    );
+  });
+
+  testWidgets('render preview Splash Screen TERRA (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.dark,
+        home: const TerraSplashScreen(
+          statusMessage: 'Menyinkronkan sensor lereng...',
+          animate: false,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/splash_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Splash Screen TERRA (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        debugShowCheckedModeBanner: false,
+        theme: AppTheme.light,
+        home: const TerraSplashScreen(
+          statusMessage: 'Menyinkronkan sensor lereng...',
+          animate: false,
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/splash_light.png'),
+    );
+  });
+}
+
+AppUpdateState _previewUpdateState() {
+  return AppUpdateState(
+    phase: AppUpdatePhase.available,
+    installed: const InstalledAppVersion(versionName: '1.1.0', buildNumber: 2),
+    availableUpdate: AppUpdateInfo(
+      latestVersion: '1.2.0',
+      buildNumber: 3,
+      apkUrl: Uri.parse('https://github.com/aphelion-iot/terra-releases/releases/download/v1.2.0/terra.apk'),
+      releaseNotes: const [
+        'Kalibrasi kompensasi suhu probe tanah v2.',
+        'Maskot AI Geo mendukung ringkasan 48 jam.',
+        'Optimalisasi layanan latar Android 15.',
+      ],
+    ),
+  );
+}
+
+class _PreviewAiAgentController extends AiAgentController {
+  _PreviewAiAgentController(this._preset);
+
+  final AiAgentState _preset;
+
+  @override
+  AiAgentState build() => _preset;
+}
+
+AiAgentState _previewAiState() {
+  return AiAgentState(
+    messages: [
+      AiChatMessage(
+        id: 'u1',
+        role: AiMessageRole.user,
+        text: 'Analisis kondisi lereng saat ini dan langkah mitigasi sekarang',
+        timestamp: _previewNow.subtract(const Duration(minutes: 1)),
+        usedLiveContext: true,
+      ),
+      AiChatMessage(
+        id: 'a1',
+        role: AiMessageRole.assistant,
+        text:
+            '**Status resmi Node-01: WASPADA** (kemiringan 21,7°, lembap 62,5%). '
+            'Pantau retakan tanah, siapkan tas siaga, dan bersiap evakuasi bila '
+            'status naik ke **BAHAYA**.',
+        timestamp: _previewNow,
+        source: AiReplySource.gemini,
+        usedLiveContext: true,
+      ),
+    ],
+  );
 }

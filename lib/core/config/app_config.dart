@@ -11,6 +11,21 @@ abstract final class AppConfig {
   /// Mode mock tidak pernah boleh aktif pada build rilis.
   static bool get useMock =>
       pilihModeMock(buildRilis: kReleaseMode, mockDiminta: _mockDiminta);
+
+  /// Kunci opsional Gemini API dari `--dart-define=GEMINI_API_KEY=...`.
+  static const String geminiApiKey = String.fromEnvironment(
+    'GEMINI_API_KEY',
+    defaultValue: '',
+  );
+
+  /// Model Gemini opsional dari `--dart-define=GEMINI_MODEL=...`.
+  static const String geminiModel = String.fromEnvironment(
+    'GEMINI_MODEL',
+    defaultValue: 'gemini-2.5-flash',
+  );
+
+  /// Benar apabila kunci Gemini disuntikkan saat proses build.
+  static bool get hasGeminiApiKey => geminiApiKey.trim().isNotEmpty;
 }
 
 /// Logika murni pemilihan mode data agar mudah diuji.

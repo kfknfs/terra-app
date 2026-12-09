@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 
-/// Headline dua baris. Subjudul hanya muncul pada tema terang sesuai desain.
+/// Judul singkat dua baris pada kanvas hero layar masuk.
 class TerraLoginHeroText extends StatelessWidget {
   const TerraLoginHeroText({
     super.key,
@@ -15,48 +16,33 @@ class TerraLoginHeroText extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = TerraPalette.of(context).login;
+    final palette = TerraPalette.of(context);
 
     return Column(
       children: [
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'Pantau lereng,',
-            maxLines: 1,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 27.5,
-              height: 1.14,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-              color: colors.heading,
-            ),
-          ),
+        Text(
+          'Pantau lereng,',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TerraTypography.display(palette.textPrimary, size: 24),
         ),
-        FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(
-            'waspada lebih dini.',
-            maxLines: 1,
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 27.5,
-              height: 1.14,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-              color: colors.accent,
-            ),
-          ),
+        const SizedBox(height: 2),
+        Text(
+          'waspada lebih dini.',
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: TerraTypography.display(palette.textSecondary, size: 24),
         ),
         if (showSubtitle) ...[
-          SizedBox(height: 11 * scale),
+          SizedBox(height: 10 * scale),
           Padding(
-            padding: EdgeInsets.symmetric(horizontal: 26 * scale),
+            padding: EdgeInsets.symmetric(horizontal: 20 * scale),
             child: Text(
-              'Masuk untuk memantau kondisi lereng secara\nreal-time.',
+              'Pantau kondisi lereng secara real-time.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, height: 1.35, color: colors.body),
+              style: TerraTypography.body(palette.textMuted, size: 13),
             ),
           ),
         ],

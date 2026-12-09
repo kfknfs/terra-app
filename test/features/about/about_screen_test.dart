@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/features/about/domain/app_changelog.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/auth/providers/auth_providers.dart';
@@ -12,6 +13,8 @@ import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/notifications/domain/alarm_sound_gateway.dart';
 import 'package:terra/features/notifications/domain/background_monitor_gateway.dart';
 import 'package:terra/features/notifications/providers/notification_providers.dart';
+import 'package:terra/features/updater/domain/app_update_gateway.dart';
+import 'package:terra/features/updater/providers/app_update_providers.dart';
 
 import '../../support/dashboard_fixtures.dart';
 import '../../support/fake_dashboard_repository.dart';
@@ -96,7 +99,7 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
 }
 
 void main() {
-  testWidgets('kartu pemantauan latar menampilkan izin, mengatur toggle, dan menghentikan service saat keluar', (tester) async {
+  testWidgets('bagian pemantauan latar menampilkan izin kurang, mengatur toggle, dan menghentikan service saat keluar', (tester) async {
     final now = dashboardTestNow;
     final dashRepo = FakeDashboardRepository(
       telemetry: telemetryFor(TerraStatus.aman, at: now),
@@ -144,9 +147,6 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
 
-    await tester.scrollUntilVisible(find.text('Pemantauan Latar Belakang'), 300);
-    await tester.pump();
-
     expect(find.text('Pemantauan Latar Belakang'), findsOneWidget);
     expect(find.text('Perlu Izin'), findsOneWidget);
     expect(find.text('Notifikasi Android'), findsOneWidget);
@@ -154,27 +154,100 @@ void main() {
     expect(find.text('Layar Penuh Darurat'), findsOneWidget);
     expect(find.text('Bebas Hemat Baterai'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Atur').first, 250);
     await tester.ensureVisible(find.text('Atur').first);
     await tester.pump();
     await tester.tap(find.text('Atur').first);
     await tester.pump();
     expect(bgGateway.overlaySettingsCalls, 1);
 
-    await tester.scrollUntilVisible(find.byType(Switch), -150);
-    await tester.ensureVisible(find.byType(Switch));
+    await tester.ensureVisible(find.byType(Switch).first);
     await tester.pump();
-    await tester.tap(find.byType(Switch));
+    await tester.tap(find.byType(Switch).first);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
     expect(bgGateway.stopCalls, 1);
     expect(find.text('Nonaktif'), findsOneWidget);
 
-    await tester.scrollUntilVisible(find.text('Keluar'), 300);
-    await tester.ensureVisible(find.text('Keluar'));
-    await tester.pump();
+    await tester.scrollUntilVisible(find.text('Keluar'), -200);
     await tester.tap(find.text('Keluar'));
     await tester.pump();
     expect(bgGateway.stopCalls, 2);
+  });
+
+  testWidgets('pembaruan aplikasi dan dossier modal bottom sheet berfungsi lengkap', (
+    tester,
+  ) async {
+    final now = dashboardTestNow;
+    final dashRepo = FakeDashboardRepository(
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+    );
+    final authRepo = MockAuthRepository(initialUser: MockAuthRepository.mockUser);
+    addTearDown(() {
+      dashRepo.dispose();
+      authRepo.dispose();
+    });
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardRepositoryProvider.overrideWithValue(dashRepo),
+          authRepositoryProvider.overrideWithValue(authRepo),
+          clockProvider.overrideWithValue(() => now),
+          appUpdateGatewayProvider.overrideWithValue(
+            const MockAppUpdateGateway(),
+          ),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: const Scaffold(
+            body: AboutScreen(user: MockAuthRepository.mockUser),
+          ),
+        ),
+      ),
+    );
+
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+
+    expect(
+      find.textContaining(AppVersionMeta.displayVersion),
+      findsAtLeastNWidgets(1),
+    );
+
+    await tester.scrollUntilVisible(find.text('Periksa Pembaruan'), 200);
+    await tester.tap(find.text('Periksa Pembaruan'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    expect(find.text('Terbaru'), findsOneWidget);
+
+    // Buka sheet Catatan Rilis dan perluas riwayat rilis.
+    await tester.scrollUntilVisible(find.text('Catatan Rilis'), 200);
+    await tester.tap(find.text('Catatan Rilis'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Lihat riwayat rilis sebelumnya'));
+    await tester.pump();
+    await tester.tap(find.text('Lihat riwayat rilis sebelumnya'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('v1.0.0'));
+    expect(find.text('v1.0.0'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup'));
+    await tester.pumpAndSettle();
+
+    // Buka sheet Ambang Kalibrasi ML ESP32.
+    await tester.scrollUntilVisible(
+      find.text('Ambang Kalibrasi ML ESP32'),
+      200,
+    );
+    await tester.tap(find.text('Ambang Kalibrasi ML ESP32'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('K-Means 1D'), findsOneWidget);
+    await tester.tap(find.byTooltip('Tutup'));
+    await tester.pumpAndSettle();
+
+    // Buka sheet Tim Pengembang.
+    await tester.scrollUntilVisible(find.text('Tim Pengembang · IK-2B'), 200);
+    await tester.tap(find.text('Tim Pengembang · IK-2B'));
+    await tester.pumpAndSettle();
+    expect(find.text('Jizdan Yuflikh R.'), findsOneWidget);
   });
 }

@@ -3,73 +3,171 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/threshold_config.dart';
+import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
+import '../../../core/theme/terra_typography.dart';
 import '../../../core/theme/theme_mode_provider.dart';
 import '../../../core/utils/number_format.dart';
+import '../../../core/widgets/terra_user_avatar.dart';
+import '../../ai_agent/providers/ai_agent_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
-import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/presentation/widgets/dashboard_card.dart';
-import '../../dashboard/presentation/widgets/dashboard_header.dart';
-import '../../dashboard/providers/dashboard_providers.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../notifications/providers/warning_sound_provider.dart';
+import '../../updater/presentation/app_update_dialog.dart';
+import '../../updater/providers/app_update_providers.dart';
+import '../domain/app_changelog.dart';
 
-/// Halaman Tentang: identitas aplikasi, profil, pemilih tema, referensi,
-/// tim pengembang, dan tombol keluar.
-class AboutScreen extends ConsumerWidget {
+/// Halaman Tentang & Pengaturan TERRA berstruktur 3 grup hairline ringkas:
+/// 1. Akun & aksi keluar
+/// 2. Kesiapan & Pengaturan (Tema, Pemantauan Latar otomatis triage izin, OTA)
+/// 3. Dossier Teknis & Informasi (drill-down bottom sheet untuk Kalibrasi ML,
+///    Catatan Rilis, Referensi Jurnal, dan Tim Pengembang)
+class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key, required this.user});
 
   final AppUser user;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<AboutScreen> createState() => _AboutScreenState();
+}
+
+class _AboutScreenState extends ConsumerState<AboutScreen> {
+  bool _isSigningOut = false;
+
+  @override
+  Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final condition = ref.watch(
-      dashboardViewModelProvider.select((state) => state.condition),
-    );
     final themeMode = ref.watch(themeModeProvider);
     final monitorStatus = ref.watch(backgroundMonitorStatusProvider);
+    final updateState = ref.watch(appUpdateControllerProvider);
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: dashboardPageGradient(palette, condition),
-      ),
+    return ColoredBox(
+      color: palette.background,
       child: SafeArea(
         bottom: false,
         child: ListView(
-          padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
           children: [
-            DashboardHeader(user: user, condition: condition),
-            const SizedBox(height: 18),
-            _BrandCard(palette: palette),
-            const SizedBox(height: 12),
-            _ProfileCard(user: user),
-            const SizedBox(height: 12),
-            _AppearanceCard(themeMode: themeMode),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                  child: Text(
+                    'Tentang',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TerraTypography.display(
+                      palette.textPrimary,
+                      size: 24,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'TERRA ${AppVersionMeta.displayVersion}',
+                  style: TerraTypography.monoLabel(
+                    palette.textMuted,
+                    size: 11,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Tracking Earth Risk & Real-time Alert',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TerraTypography.caption(palette.textMuted, size: 12),
+            ),
+            const SizedBox(height: 16),
+            _AccountPlate(
+              user: widget.user,
+              isSigningOut: _isSigningOut,
+              onSignOut: _signOut,
+            ),
+            const SizedBox(height: 16),
+            _SectionLabel(label: 'PENGATURAN & KESIAPAN'),
+            const SizedBox(height: 8),
+            _GroupedPlate(
+              children: [
+                _AppearanceRow(themeMode: themeMode),
+                if (monitorStatus.isSupported)
+                  _BackgroundAlertSection(status: monitorStatus),
+                _AppUpdateSection(state: updateState),
+              ],
+            ),
             const SizedBox(height: 12),
             const _WarningSoundCard(),
-            const SizedBox(height: 12),
-            if (monitorStatus.isSupported) ...[
-              _BackgroundAlertCard(status: monitorStatus),
-              const SizedBox(height: 12),
-            ],
-            const _ReferenceCard(),
-            const SizedBox(height: 12),
-            const _TeamCard(),
-            const SizedBox(height: 14),
-            _SignOutButton(onPressed: () => _signOut(context, ref)),
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
+            _SectionLabel(label: 'DOSSIER TEKNIS & INFORMASI'),
+            const SizedBox(height: 8),
+            _GroupedPlate(
+              children: [
+                _DossierRow(
+                  icon: Icons.tune_rounded,
+                  title: 'Ambang Kalibrasi ML ESP32',
+                  subtitle:
+                      '${ThresholdConfig.tiltWaspada.round()}° / '
+                      '${ThresholdConfig.tiltBahaya.round()}°-'
+                      '${ThresholdConfig.tiltBahayaNormal.round()}° · '
+                      '${ThresholdConfig.soilBasahMaxAdc} ADC · '
+                      '${ThresholdConfig.soilLembapMaxAdc} ADC',
+                  onTap: () => _openSheet(
+                    context,
+                    title: 'Ambang Kalibrasi ML ESP32',
+                    child: const _CalibrationSheetBody(),
+                  ),
+                ),
+                _DossierRow(
+                  icon: Icons.history_edu_rounded,
+                  title: 'Catatan Rilis',
+                  subtitle:
+                      '${AppVersionMeta.displayVersion} · '
+                      '${terraChangelogReleases.length} riwayat versi',
+                  onTap: () => _openSheet(
+                    context,
+                    title: 'Catatan Rilis',
+                    child: const _ChangelogSheetBody(),
+                  ),
+                ),
+                _DossierRow(
+                  icon: Icons.menu_book_outlined,
+                  title: 'Referensi Jurnal Utama',
+                  subtitle: 'Geoscience Frontiers (2026) · Q1',
+                  onTap: () => _openSheet(
+                    context,
+                    title: 'Referensi Jurnal Utama',
+                    child: const _ReferenceSheetBody(),
+                  ),
+                ),
+                _DossierRow(
+                  icon: Icons.groups_outlined,
+                  title: 'Tim Pengembang · IK-2B',
+                  subtitle: '6 anggota · Kelompok Aphelion',
+                  onTap: () => _openSheet(
+                    context,
+                    title: 'Tim Pengembang · IK-2B',
+                    child: const _TeamSheetBody(),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
             Text(
-              'POLINES · D3 Teknik Informatika · Praktikum IoT Semester 3\n'
+              'POLINES · D3 Teknik Informatika · IoT Semester 3\n'
               'Dosen: Liliek Triyono, S.T., M.Kom.',
               textAlign: TextAlign.center,
-              style: TextStyle(
-                fontSize: 10.5,
-                height: 1.5,
-                color: palette.textMuted,
-              ),
+              style: TerraTypography.monoLabel(
+                palette.textMuted,
+                size: 10.5,
+                weight: FontWeight.w500,
+              ).copyWith(height: 1.5),
             ),
           ],
         ),
@@ -77,226 +175,258 @@ class AboutScreen extends ConsumerWidget {
     );
   }
 
-  Future<void> _signOut(BuildContext context, WidgetRef ref) async {
+  void _openSheet(
+    BuildContext context, {
+    required String title,
+    required Widget child,
+  }) {
+    final palette = TerraPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.82,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const SizedBox(height: 10),
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: palette.line,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          title,
+                          style: TerraTypography.title(
+                            palette.textPrimary,
+                            size: 17,
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(sheetContext).pop(),
+                        tooltip: 'Tutup',
+                        icon: Icon(
+                          Icons.close_rounded,
+                          size: 20,
+                          color: palette.textMuted,
+                        ),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, thickness: 1, color: palette.line),
+                Flexible(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
+                    child: child,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _signOut() async {
+    if (_isSigningOut) {
+      return;
+    }
+    setState(() => _isSigningOut = true);
     try {
       await ref.read(alarmSoundGatewayProvider).stop();
+      ref.read(aiAgentControllerProvider.notifier).clearConversation();
       await ref.read(backgroundMonitorGatewayProvider).stopMonitoring();
+      await ref.read(aiDraftStorageProvider).clearDraft();
       await ref.read(authRepositoryProvider).signOut();
     } on Object catch (error) {
-      if (!context.mounted) {
+      debugPrint('TERRA: gagal keluar akun: $error');
+      if (!mounted) {
         return;
       }
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Gagal keluar: $error')));
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          const SnackBar(
+            content: Text('Gagal keluar dari akun. Coba beberapa saat lagi.'),
+          ),
+        );
+    } finally {
+      if (mounted) {
+        setState(() => _isSigningOut = false);
+      }
     }
   }
 }
 
-class _BrandCard extends StatelessWidget {
-  const _BrandCard({required this.palette});
-
-  final TerraPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    final dark = palette.brightness == Brightness.dark;
-    final accent = palette.accent;
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            Color.alphaBlend(
-              accent.withValues(alpha: dark ? 0.62 : 0.55),
-              palette.surface,
-            ),
-            Color.alphaBlend(
-              accent.withValues(alpha: dark ? 0.24 : 0.26),
-              palette.surface,
-            ),
-          ],
-        ),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: accent.withValues(alpha: 0.30)),
-      ),
-      child: Column(
-        children: [
-          Container(
-            width: 66,
-            height: 66,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(20),
-              boxShadow: [
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.35),
-                  blurRadius: 22,
-                  offset: const Offset(0, 8),
-                ),
-              ],
-            ),
-            clipBehavior: Clip.antiAlias,
-            child: Image.asset(
-              'assets/images/Logo.png',
-              fit: BoxFit.cover,
-              semanticLabel: 'Logo TERRA',
-            ),
-          ),
-          const SizedBox(height: 14),
-          Text(
-            'TERRA',
-            style: TextStyle(
-              fontSize: 28,
-              height: 1,
-              fontWeight: FontWeight.w800,
-              letterSpacing: 4,
-              color: palette.textPrimary,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Text(
-            'Tracking Earth Risk & Real-time Alert',
-            textAlign: TextAlign.center,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.4,
-              color: palette.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 14),
-          Wrap(
-            spacing: 8,
-            runSpacing: 8,
-            alignment: WrapAlignment.center,
-            children: const [
-              _BrandChip(label: 'v1.0.0'),
-              _BrandChip(label: 'Flutter 3.x'),
-              _BrandChip(label: 'Firebase RTDB'),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _BrandChip extends StatelessWidget {
-  const _BrandChip({required this.label});
+class _SectionLabel extends StatelessWidget {
+  const _SectionLabel({required this.label});
 
   final String label;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-      decoration: BoxDecoration(
-        color: palette.dashboard.chipSurface.withValues(alpha: 0.72),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(
-          color: palette.dashboard.chipBorder.withValues(alpha: 0.75),
-        ),
-      ),
+    return Padding(
+      padding: const EdgeInsets.only(left: 2),
       child: Text(
         label,
-        style: TextStyle(
-          fontSize: 11,
-          height: 1,
-          fontWeight: FontWeight.w600,
-          color: palette.textSecondary,
-        ),
+        style: TerraTypography.eyebrow(palette.textMuted, size: 10.5),
       ),
     );
   }
 }
 
-class _ProfileCard extends StatelessWidget {
-  const _ProfileCard({required this.user});
+class _GroupedPlate extends StatelessWidget {
+  const _GroupedPlate({required this.children});
 
-  final AppUser user;
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
 
-    return DashboardCard(
-      padding: const EdgeInsets.all(16),
-      child: Row(
-        children: [
-          Container(
-            width: 48,
-            height: 48,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: colors.avatarSurface,
-              border: Border.all(color: colors.avatarBorder, width: 1.2),
-            ),
-            child: Text(
-              formatInitial(user.namaTampilan),
-              style: TextStyle(
-                fontSize: 19,
-                height: 1,
-                fontWeight: FontWeight.w700,
-                color: colors.avatarText,
-              ),
-            ),
-          ),
-          const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  user.namaTampilan,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 15,
-                    height: 1.2,
-                    fontWeight: FontWeight.w700,
-                    color: palette.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  'Masuk dengan akun Google',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.2,
-                    color: palette.textMuted,
-                  ),
-                ),
-                if (user.email.isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    user.email,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 10.5,
-                      height: 1.2,
-                      color: palette.textMuted,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ],
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.line),
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var i = 0; i < children.length; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, color: palette.line),
+              children[i],
+            ],
+          ],
+        ),
       ),
     );
   }
 }
 
-class _AppearanceCard extends ConsumerWidget {
-  const _AppearanceCard({required this.themeMode});
+class _AccountPlate extends StatelessWidget {
+  const _AccountPlate({
+    required this.user,
+    required this.isSigningOut,
+    required this.onSignOut,
+  });
+
+  final AppUser user;
+  final bool isSigningOut;
+  final VoidCallback onSignOut;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: [
+            TerraUserAvatar(user: user, size: 42),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    user.namaTampilan,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TerraTypography.section(
+                      palette.textPrimary,
+                      size: 14.5,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    user.email.isNotEmpty
+                        ? user.email
+                        : 'Masuk dengan akun Google',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TerraTypography.caption(
+                      palette.textMuted,
+                      size: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            OutlinedButton(
+              onPressed: isSigningOut ? null : onSignOut,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(64, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                foregroundColor: palette.dangerText,
+                side: BorderSide(color: palette.danger.withValues(alpha: 0.45)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
+              child: isSigningOut
+                  ? SizedBox.square(
+                      dimension: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: palette.dangerText,
+                      ),
+                    )
+                  : Text(
+                      'Keluar',
+                      style: TerraTypography.caption(
+                        palette.dangerText,
+                        size: 12,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppearanceRow extends ConsumerWidget {
+  const _AppearanceRow({required this.themeMode});
 
   final ThemeMode themeMode;
 
@@ -304,54 +434,44 @@ class _AppearanceCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = TerraPalette.of(context);
 
-    return DashboardCard(
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DashboardSectionHeader(
-            icon: Icons.palette_outlined,
-            title: 'Tampilan',
-            color: palette.accent,
+          Text(
+            'Tampilan',
+            style: TerraTypography.bodyStrong(palette.textPrimary, size: 13.5),
           ),
-          const SizedBox(height: 13),
+          const SizedBox(height: 10),
           Container(
-            padding: const EdgeInsets.all(4),
+            padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: palette.dashboard.surfaceMuted,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: palette.dashboard.cardBorder),
+              color: palette.surfaceAlt,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: palette.line),
             ),
             child: Row(
               children: [
-                _ThemeOption(
+                _ThemeSegment(
                   mode: ThemeMode.light,
                   label: 'Terang',
                   icon: Icons.light_mode_outlined,
                   selected: themeMode == ThemeMode.light,
                 ),
-                _ThemeOption(
+                _ThemeSegment(
                   mode: ThemeMode.dark,
                   label: 'Gelap',
                   icon: Icons.dark_mode_outlined,
                   selected: themeMode == ThemeMode.dark,
                 ),
-                _ThemeOption(
+                _ThemeSegment(
                   mode: ThemeMode.system,
                   label: 'Sistem',
-                  icon: Icons.desktop_windows_outlined,
+                  icon: Icons.smartphone_outlined,
                   selected: themeMode == ThemeMode.system,
                 ),
               ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Pilihan tema disimpan di perangkat. "Sistem" mengikuti '
-            'pengaturan ponsel.',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.45,
-              color: palette.textMuted,
             ),
           ),
         ],
@@ -453,8 +573,8 @@ class _WarningSoundCard extends ConsumerWidget {
   }
 }
 
-class _ThemeOption extends ConsumerWidget {
-  const _ThemeOption({
+class _ThemeSegment extends ConsumerWidget {
+  const _ThemeSegment({
     required this.mode,
     required this.label,
     required this.icon,
@@ -469,39 +589,42 @@ class _ThemeOption extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final palette = TerraPalette.of(context);
-    final onAccent = Theme.of(context).colorScheme.onPrimary;
-    final color = selected ? onAccent : palette.textMuted;
+    final fg = selected ? palette.ctaForeground : palette.textMuted;
 
     return Expanded(
-      child: InkWell(
-        onTap: () => ref.read(themeModeProvider.notifier).setMode(mode),
-        borderRadius: BorderRadius.circular(10),
-        child: AnimatedContainer(
-          duration: const Duration(milliseconds: 160),
-          padding: const EdgeInsets.symmetric(vertical: 9),
-          decoration: BoxDecoration(
-            color: selected ? palette.accent : null,
-            borderRadius: BorderRadius.circular(10),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(icon, size: 16, color: color),
-              const SizedBox(width: 5),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1,
-                    fontWeight: FontWeight.w600,
-                    color: color,
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: () => ref.read(themeModeProvider.notifier).setMode(mode),
+          borderRadius: BorderRadius.circular(8),
+          child: AnimatedContainer(
+            duration: TerraMotion.duration(context, TerraMotion.fast),
+            constraints: const BoxConstraints(minHeight: 38),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? palette.ctaBackground : null,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(icon, size: 15, color: fg),
+                const SizedBox(width: 5),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TerraTypography.caption(fg, size: 11.5, height: 1)
+                        .copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
                   ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -509,18 +632,21 @@ class _ThemeOption extends ConsumerWidget {
   }
 }
 
-class _BackgroundAlertCard extends ConsumerStatefulWidget {
-  const _BackgroundAlertCard({required this.status});
+class _BackgroundAlertSection extends ConsumerStatefulWidget {
+  const _BackgroundAlertSection({required this.status});
 
   final BackgroundMonitorStatus status;
 
   @override
-  ConsumerState<_BackgroundAlertCard> createState() =>
-      _BackgroundAlertCardState();
+  ConsumerState<_BackgroundAlertSection> createState() =>
+      _BackgroundAlertSectionState();
 }
 
-class _BackgroundAlertCardState extends ConsumerState<_BackgroundAlertCard>
+class _BackgroundAlertSectionState
+    extends ConsumerState<_BackgroundAlertSection>
     with WidgetsBindingObserver {
+  bool _showGrantedPermissions = false;
+
   @override
   void initState() {
     super.initState();
@@ -554,7 +680,7 @@ class _BackgroundAlertCardState extends ConsumerState<_BackgroundAlertCard>
 
     final (String pillLabel, Color pillColor, Color pillSurface) =
         !status.monitorEnabled
-        ? ('Nonaktif', palette.textMuted, colors.surfaceMuted)
+        ? ('Nonaktif', palette.textMuted, palette.surfaceAlt)
         : status.hasAllRecommendedPermissions
         ? ('Aktif', palette.safeText, colors.safeSoft)
         : ('Perlu Izin', palette.warningText, colors.warningSoft);
@@ -592,160 +718,140 @@ class _BackgroundAlertCardState extends ConsumerState<_BackgroundAlertCard>
       ),
     ];
 
-    return DashboardCard(
+    final showList =
+        !status.hasAllRecommendedPermissions || _showGrantedPermissions;
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Row(
             children: [
-              DashboardIconBadge(
-                icon: Icons.notifications_active_outlined,
-                color: palette.accent,
-              ),
-              const SizedBox(width: 11),
               Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      'Pemantauan Latar Belakang',
-                      maxLines: 1,
-                      style: TextStyle(
-                        fontSize: 15,
-                        height: 1.2,
-                        fontWeight: FontWeight.w700,
-                        color: palette.textPrimary,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            'Pemantauan Latar Belakang',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TerraTypography.bodyStrong(
+                              palette.textPrimary,
+                              size: 13.5,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: pillSurface,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            pillLabel,
+                            maxLines: 1,
+                            style: TerraTypography.monoLabel(
+                              pillColor,
+                              size: 10,
+                              weight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      status.monitorEnabled
+                          ? 'Layanan latar memantau alarm BAHAYA Node-01.'
+                          : 'Aktifkan untuk menerima alarm BAHAYA di latar.',
+                      style: TerraTypography.caption(
+                        palette.textMuted,
+                        size: 11.5,
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
               const SizedBox(width: 8),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-                decoration: BoxDecoration(
-                  color: pillSurface,
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(
-                    color: pillColor.withValues(alpha: 0.35),
-                  ),
-                ),
-                child: Text(
-                  pillLabel,
-                  maxLines: 1,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    height: 1,
-                    fontWeight: FontWeight.w700,
-                    color: pillColor,
-                  ),
-                ),
+              Switch.adaptive(
+                value: status.monitorEnabled,
+                onChanged: (value) {
+                  unawaited(
+                    ref
+                        .read(backgroundMonitorStatusProvider.notifier)
+                        .setEnabled(value),
+                  );
+                },
               ),
             ],
           ),
-          const SizedBox(height: 13),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceMuted,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Pantau saat aplikasi ditutup',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        status.monitorEnabled
-                            ? (status.isRunning
-                                  ? 'Layanan latar aktif memantau Node-01.'
-                                  : 'Siap memantau saat aplikasi di latar.')
-                            : 'Aktifkan untuk menerima alarm BAHAYA di latar.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.35,
-                          color: palette.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Switch.adaptive(
-                  value: status.monitorEnabled,
-                  onChanged: (value) {
-                    unawaited(
-                      ref
-                          .read(backgroundMonitorStatusProvider.notifier)
-                          .setEnabled(value),
-                    );
-                  },
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            decoration: BoxDecoration(
-              color: colors.surfaceMuted,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Column(
-              children: [
-                for (var i = 0; i < permissionItems.length; i++) ...[
-                  if (i > 0)
-                    Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: colors.cardBorder,
+          if (status.hasAllRecommendedPermissions) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              onTap: () => setState(
+                () => _showGrantedPermissions = !_showGrantedPermissions,
+              ),
+              borderRadius: BorderRadius.circular(8),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 6),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.check_circle_outline_rounded,
+                      size: 15,
+                      color: palette.safeText,
                     ),
-                  _PermissionCheckRow(
-                    title: permissionItems[i].title,
-                    subtitle: permissionItems[i].subtitle,
-                    granted: permissionItems[i].granted,
-                    onConfigure: () {
-                      unawaited(permissionItems[i].onConfigure());
-                    },
-                  ),
-                ],
-              ],
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${permissionItems.length}/${permissionItems.length} izin sistem aktif',
+                        style: TerraTypography.monoLabel(
+                          palette.textSecondary,
+                          size: 11,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      _showGrantedPermissions
+                          ? Icons.keyboard_arrow_up_rounded
+                          : Icons.keyboard_arrow_down_rounded,
+                      size: 18,
+                      color: palette.textMuted,
+                    ),
+                  ],
+                ),
+              ),
             ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            'Tetap aktif saat TERRA ditutup dari Recent Apps (di Xiaomi/MIUI, '
-            'aktifkan juga Mulai Otomatis). Jika dihentikan lewat Force Stop '
-            'di Pengaturan Android, layanan baru berjalan lagi saat aplikasi '
-            'dibuka.',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.45,
-              color: palette.textMuted,
-            ),
-          ),
+          ],
+          if (showList) ...[
+            const SizedBox(height: 8),
+            for (var i = 0; i < permissionItems.length; i++) ...[
+              if (i > 0) Divider(height: 1, thickness: 1, color: palette.line),
+              _PermissionRow(
+                title: permissionItems[i].title,
+                subtitle: permissionItems[i].subtitle,
+                granted: permissionItems[i].granted,
+                onConfigure: () => unawaited(permissionItems[i].onConfigure()),
+              ),
+            ],
+          ],
         ],
       ),
     );
   }
 }
 
-class _PermissionCheckRow extends StatelessWidget {
-  const _PermissionCheckRow({
+class _PermissionRow extends StatelessWidget {
+  const _PermissionRow({
     required this.title,
     required this.subtitle,
     required this.granted,
@@ -760,18 +866,17 @@ class _PermissionCheckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
 
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
           Icon(
             granted ? Icons.check_circle_rounded : Icons.error_outline_rounded,
-            size: 18,
+            size: 16,
             color: granted ? palette.safeText : palette.warningText,
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: 9),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -780,11 +885,9 @@ class _PermissionCheckRow extends StatelessWidget {
                   title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.25,
-                    fontWeight: FontWeight.w600,
-                    color: palette.textPrimary,
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 12.5,
                   ),
                 ),
                 const SizedBox(height: 1),
@@ -792,243 +895,558 @@ class _PermissionCheckRow extends StatelessWidget {
                   subtitle,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 10.5,
-                    height: 1.35,
-                    color: palette.textMuted,
-                  ),
+                  style: TerraTypography.caption(palette.textMuted, size: 11),
                 ),
               ],
             ),
           ),
           const SizedBox(width: 8),
           if (granted)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: colors.safeSoft,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: palette.safeText.withValues(alpha: 0.28),
-                ),
-              ),
-              child: Text(
-                'Aktif',
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  color: palette.safeText,
-                ),
+            Text(
+              'Aktif',
+              style: TerraTypography.monoLabel(
+                palette.safeText,
+                size: 10.5,
+                weight: FontWeight.w700,
               ),
             )
           else
-            ConstrainedBox(
-              constraints: const BoxConstraints(minWidth: 56, minHeight: 36),
-              child: Material(
-                color: palette.accent.withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(10),
-                child: InkWell(
-                  onTap: onConfigure,
-                  borderRadius: BorderRadius.circular(10),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(
-                        color: palette.accent.withValues(alpha: 0.35),
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      'Atur',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1,
-                        fontWeight: FontWeight.w700,
-                        color: palette.accent,
-                      ),
-                    ),
-                  ),
+            OutlinedButton(
+              onPressed: onConfigure,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(60, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                foregroundColor: palette.textPrimary,
+                side: BorderSide(color: palette.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
                 ),
               ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ReferenceCard extends StatelessWidget {
-  const _ReferenceCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-
-    return DashboardCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          DashboardSectionHeader(
-            icon: Icons.menu_book_outlined,
-            title: 'Referensi Jurnal Utama',
-            color: palette.accent,
-          ),
-          const SizedBox(height: 12),
-          Text(
-            'Amirthavarshini, R., Shamil, A. I. M., Raaj, P. S. A., & '
-            'Kanimozhi, G. (2026). Harnessing LoRa for real-time landslide '
-            'monitoring and early alerts in Kerala\'s terrain. Geoscience '
-            'Frontiers, 17, 102242.',
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.55,
-              color: palette.textSecondary,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-            decoration: BoxDecoration(
-              color: palette.accent.withValues(alpha: 0.10),
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: palette.accent.withValues(alpha: 0.24)),
-            ),
-            child: Text(
-              'DOI 10.1016/j.gsf.2025.102242 · Q1 · Open Access',
-              style: TextStyle(
-                fontSize: 10.5,
-                height: 1.2,
-                fontWeight: FontWeight.w600,
-                color: palette.accent,
+              child: Text(
+                'Atur',
+                style: TerraTypography.caption(
+                  palette.textPrimary,
+                  size: 11.5,
+                ).copyWith(fontWeight: FontWeight.w700),
               ),
             ),
-          ),
         ],
       ),
     );
   }
 }
 
-class _TeamCard extends StatelessWidget {
-  const _TeamCard();
+class _AppUpdateSection extends ConsumerStatefulWidget {
+  const _AppUpdateSection({required this.state});
+
+  final AppUpdateState state;
+
+  @override
+  ConsumerState<_AppUpdateSection> createState() => _AppUpdateSectionState();
+}
+
+class _AppUpdateSectionState extends ConsumerState<_AppUpdateSection>
+    with WidgetsBindingObserver {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) {
+      unawaited(
+        ref
+            .read(appUpdateControllerProvider.notifier)
+            .resumeInstallAfterPermission(),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     final colors = palette.dashboard;
-    final members = [
-      _member('Jizdan Yuflikh R.', 'Ketua / Firmware', palette.accent),
-      _member('Haqqi Raya S.', 'Hardware / Liaison', palette.safe),
-      _member('Kafka Nafisa', 'Flutter Mobile', colors.chartVibration),
-      _member('Anisa Aulia', 'Geoteknik / QA', palette.warning),
-      _member(
-        'Nazriel Farras K.P.S',
-        'Mekanikal / Media',
-        colors.chartMoisture,
-      ),
-      _member('Raffael Deannova I.F', 'QoS / ML', palette.danger),
-    ];
+    final state = widget.state;
+    final hasUpdate = state.hasAvailableUpdate;
+    final update = state.availableUpdate;
 
-    return DashboardCard(
+    final (String pillLabel, Color pillColor, Color pillSurface) =
+        switch (state.phase) {
+          AppUpdatePhase.checking => (
+            'Memeriksa',
+            palette.textSecondary,
+            palette.surfaceAlt,
+          ),
+          AppUpdatePhase.downloading => (
+            'Mengunduh',
+            palette.textPrimary,
+            palette.surfaceAlt,
+          ),
+          AppUpdatePhase.permissionRequired => (
+            'Perlu Izin',
+            palette.warningText,
+            colors.warningSoft,
+          ),
+          AppUpdatePhase.error => (
+            'Gagal',
+            palette.dangerText,
+            colors.dangerSoft,
+          ),
+          _ when hasUpdate => (
+            'Tersedia ${update!.normalizedVersionLabel}',
+            palette.warningText,
+            colors.warningSoft,
+          ),
+          AppUpdatePhase.upToDate => (
+            'Terbaru',
+            palette.safeText,
+            colors.safeSoft,
+          ),
+          _ => ('Siap', palette.textMuted, palette.surfaceAlt),
+        };
+
+    final subtitle = switch (state.phase) {
+      AppUpdatePhase.checking => 'Memeriksa rilis terbaru di server TERRA...',
+      AppUpdatePhase.upToDate => 'Sudah menggunakan versi TERRA terbaru.',
+      AppUpdatePhase.error when state.errorMessage != null =>
+        state.errorMessage!,
+      _ when hasUpdate =>
+        'Pembaruan ${update!.normalizedVersionLabel} '
+            '(Build ${update.buildNumber}) siap dipasang.',
+      _ =>
+        'Versi terpasang: ${state.installed.displayVersion} '
+            '(Build ${state.installed.buildNumber})',
+    };
+
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DashboardSectionHeader(
-            icon: Icons.groups_outlined,
-            title: 'Tim Pengembang · IK-2B',
-            color: palette.accent,
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Pembaruan Aplikasi',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 13.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 7,
+                  vertical: 2.5,
+                ),
+                decoration: BoxDecoration(
+                  color: pillSurface,
+                  borderRadius: BorderRadius.circular(5),
+                ),
+                child: Text(
+                  pillLabel,
+                  maxLines: 1,
+                  style: TerraTypography.monoLabel(
+                    pillColor,
+                    size: 10,
+                    weight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
           ),
-          const SizedBox(height: 14),
-          for (var i = 0; i < members.length; i++) ...[
-            if (i > 0) const SizedBox(height: 12),
-            _MemberRow(member: members[i]),
-          ],
+          const SizedBox(height: 4),
+          Text(
+            subtitle,
+            style: TerraTypography.caption(
+              state.phase == AppUpdatePhase.error
+                  ? palette.dangerText
+                  : palette.textMuted,
+              size: 12,
+            ),
+          ),
+          const SizedBox(height: 10),
+          TerraTapScale(
+            enabled:
+                state.phase != AppUpdatePhase.checking &&
+                state.phase != AppUpdatePhase.downloading,
+            child: SizedBox(
+              width: double.infinity,
+              height: 44,
+              child: hasUpdate
+                  ? FilledButton.icon(
+                      onPressed: () {
+                        unawaited(
+                          Navigator.of(context, rootNavigator: true).push(
+                            TerraMotion.buildModalRoute<void>(
+                              context,
+                              barrierDismissible: !state.isForceUpdate,
+                              barrierLabel: 'Pembaruan aplikasi',
+                              barrierAlpha: 0.64,
+                              builder: (_) => const AppUpdateDialog(),
+                            ),
+                          ),
+                        );
+                      },
+                      style: FilledButton.styleFrom(
+                        backgroundColor: palette.ctaBackground,
+                        foregroundColor: palette.ctaForeground,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.download_rounded, size: 17),
+                      label: Text(
+                        'Lihat & Pasang Pembaruan',
+                        style: TerraTypography.bodyStrong(
+                          palette.ctaForeground,
+                          size: 13,
+                        ),
+                      ),
+                    )
+                  : OutlinedButton.icon(
+                      onPressed:
+                          state.phase == AppUpdatePhase.checking ||
+                              state.phase == AppUpdatePhase.downloading
+                          ? null
+                          : () {
+                              unawaited(
+                                ref
+                                    .read(appUpdateControllerProvider.notifier)
+                                    .checkForUpdate(silent: false),
+                              );
+                            },
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.textPrimary,
+                        side: BorderSide(color: palette.line),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.refresh_rounded, size: 17),
+                      label: Text(
+                        'Periksa Pembaruan',
+                        style: TerraTypography.bodyStrong(
+                          palette.textPrimary,
+                          size: 13,
+                        ),
+                      ),
+                    ),
+            ),
+          ),
         ],
       ),
     );
   }
-
-  _TeamMember _member(String name, String role, Color color) {
-    return _TeamMember(name: name, role: role, color: color);
-  }
 }
 
-class _TeamMember {
-  const _TeamMember({
-    required this.name,
-    required this.role,
-    required this.color,
+class _DossierRow extends StatelessWidget {
+  const _DossierRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
   });
 
-  final String name;
-  final String role;
-  final Color color;
-}
-
-class _MemberRow extends StatelessWidget {
-  const _MemberRow({required this.member});
-
-  final _TeamMember member;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final color = member.color;
 
-    return Row(
-      children: [
-        Container(
-          width: 38,
-          height: 38,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: color.withValues(alpha: 0.14),
-            border: Border.all(color: color.withValues(alpha: 0.45)),
-          ),
-          child: Text(
-            formatInitial(member.name),
-            style: TextStyle(
-              fontSize: 14,
-              height: 1,
-              fontWeight: FontWeight.w700,
-              color: color,
-            ),
-          ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          child: Row(
             children: [
-              Text(
-                member.name,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.2,
-                  fontWeight: FontWeight.w700,
-                  color: palette.textPrimary,
+              Icon(icon, size: 18, color: palette.textMuted),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TerraTypography.bodyStrong(
+                        palette.textPrimary,
+                        size: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TerraTypography.monoLabel(
+                        palette.textMuted,
+                        size: 10.5,
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 2),
-              Text(
-                member.role,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  color: palette.textMuted,
+              const SizedBox(width: 8),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: palette.textMuted,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CalibrationSheetBody extends StatelessWidget {
+  const _CalibrationSheetBody();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final items = [
+      (
+        label: 'Kemiringan WASPADA (ADXL345)',
+        value:
+            '>= ${formatAngle(ThresholdConfig.tiltWaspada)} '
+            '(jendela 2 dtk, histeresis ${formatAngle(ThresholdConfig.tiltHysteresis)})',
+        color: palette.warning,
+      ),
+      (
+        label: 'Kemiringan BAHAYA (ADXL345)',
+        value:
+            'Tanah BASAH >= ${formatAngle(ThresholdConfig.tiltBahaya)} · '
+            'LEMBAP/KERING >= ${formatAngle(ThresholdConfig.tiltBahayaNormal)}',
+        color: palette.danger,
+      ),
+      (
+        label: 'Zonasi Kelembapan (K-Means 1D)',
+        value:
+            'BASAH < ${ThresholdConfig.soilBasahMaxAdc} ADC '
+            '(>= ${formatPercent(ThresholdConfig.moistureBahaya)}) · '
+            'LEMBAP < ${ThresholdConfig.soilLembapMaxAdc} ADC '
+            '(>= ${formatPercent(ThresholdConfig.moistureWaspada)})',
+        color: colors.chartMoisture,
+      ),
+      (
+        label: 'Getaran & Batas Data Usang',
+        value:
+            'Kejadian getaran > ${formatGram(ThresholdConfig.vibrationEventThreshold)} · '
+            'Usang > ${ThresholdConfig.dataStaleAfter.inSeconds} dtk · '
+            'Tren ${ThresholdConfig.trendWindow.inMinutes} mnt',
+        color: palette.accent,
+      ),
+    ];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Referensi batas keputusan firmware ESP32 dari kalibrasi akuarium '
+          '10 sesi (status UI tetap passthrough langsung dari node).',
+          style: TerraTypography.body(palette.textSecondary, size: 13),
+        ),
+        const SizedBox(height: 16),
+        for (var i = 0; i < items.length; i++) ...[
+          if (i > 0) Divider(height: 20, thickness: 1, color: palette.line),
+          Row(
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  color: items[i].color,
+                  shape: BoxShape.circle,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  items[i].label,
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 13,
+                  ),
                 ),
               ),
             ],
+          ),
+          const SizedBox(height: 4),
+          Padding(
+            padding: const EdgeInsets.only(left: 15),
+            child: Text(
+              items[i].value,
+              style: TerraTypography.monoBody(
+                palette.textSecondary,
+                size: 12,
+                weight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ChangelogSheetBody extends StatefulWidget {
+  const _ChangelogSheetBody();
+
+  @override
+  State<_ChangelogSheetBody> createState() => _ChangelogSheetBodyState();
+}
+
+class _ChangelogSheetBodyState extends State<_ChangelogSheetBody> {
+  bool _showHistory = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final visible = _showHistory
+        ? terraChangelogReleases
+        : terraChangelogReleases.take(1).toList(growable: false);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < visible.length; i++) ...[
+          if (i > 0) Divider(height: 24, thickness: 1, color: palette.line),
+          Row(
+            children: [
+              Text(
+                visible[i].version,
+                style: TerraTypography.monoBody(
+                  palette.textPrimary,
+                  size: 13,
+                  weight: FontWeight.w700,
+                ),
+              ),
+              const Spacer(),
+              Text(
+                visible[i].dateLabel,
+                style: TerraTypography.monoLabel(
+                  palette.textMuted,
+                  size: 11,
+                  weight: FontWeight.w500,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            visible[i].title,
+            style: TerraTypography.bodyStrong(palette.textPrimary, size: 13.5),
+          ),
+          const SizedBox(height: 8),
+          for (final item in visible[i].changes) ...[
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '\u2022',
+                    style: TerraTypography.bodyStrong(
+                      palette.textMuted,
+                      size: 13,
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      item,
+                      style: TerraTypography.body(
+                        palette.textSecondary,
+                        size: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+        if (terraChangelogReleases.length > 1) ...[
+          const SizedBox(height: 12),
+          OutlinedButton(
+            onPressed: () => setState(() => _showHistory = !_showHistory),
+            style: OutlinedButton.styleFrom(
+              minimumSize: const Size(0, 44),
+              foregroundColor: palette.textPrimary,
+              side: BorderSide(color: palette.line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(10),
+              ),
+            ),
+            child: Text(
+              _showHistory
+                  ? 'Sembunyikan rilis sebelumnya'
+                  : 'Lihat riwayat rilis sebelumnya',
+              style: TerraTypography.caption(
+                palette.textPrimary,
+                size: 12.5,
+              ).copyWith(fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _ReferenceSheetBody extends StatelessWidget {
+  const _ReferenceSheetBody();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Amirthavarshini, R., Shamil, A. I. M., Raaj, P. S. A., & '
+          'Kanimozhi, G. (2026). Harnessing LoRa for real-time landslide '
+          'monitoring and early alerts in Kerala\'s terrain. Geoscience '
+          'Frontiers, 17, 102242.',
+          style: TerraTypography.body(palette.textPrimary, size: 13.5),
+        ),
+        const SizedBox(height: 12),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: palette.surfaceAlt,
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: palette.line),
+          ),
+          child: Text(
+            'DOI 10.1016/j.gsf.2025.102242 · Q1 · Open Access',
+            style: TerraTypography.monoLabel(
+              palette.textSecondary,
+              size: 11,
+              weight: FontWeight.w600,
+            ),
           ),
         ),
       ],
@@ -1036,34 +1454,74 @@ class _MemberRow extends StatelessWidget {
   }
 }
 
-class _SignOutButton extends StatelessWidget {
-  const _SignOutButton({required this.onPressed});
+class _TeamSheetBody extends StatelessWidget {
+  const _TeamSheetBody();
 
-  final VoidCallback onPressed;
+  static const _members = [
+    (name: 'Jizdan Yuflikh R.', role: 'Ketua / Firmware'),
+    (name: 'Haqqi Raya S.', role: 'Hardware / Liaison'),
+    (name: 'Kafka Nafisa', role: 'Flutter Mobile'),
+    (name: 'Anisa Aulia', role: 'Geoteknik / QA'),
+    (name: 'Nazriel Farras K.P.S', role: 'Mekanikal / Media'),
+    (name: 'Raffael Deannova I.F', role: 'QoS / ML'),
+  ];
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
 
-    return SizedBox(
-      width: double.infinity,
-      height: 48,
-      child: OutlinedButton.icon(
-        onPressed: onPressed,
-        style: OutlinedButton.styleFrom(
-          foregroundColor: palette.danger,
-          backgroundColor: palette.danger.withValues(alpha: 0.08),
-          side: BorderSide(color: palette.danger.withValues(alpha: 0.55)),
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(14),
+    return Column(
+      children: [
+        for (var i = 0; i < _members.length; i++) ...[
+          if (i > 0) Divider(height: 18, thickness: 1, color: palette.line),
+          Row(
+            children: [
+              Container(
+                width: 34,
+                height: 34,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: palette.surfaceAlt,
+                  border: Border.all(color: palette.line),
+                ),
+                child: Text(
+                  formatInitial(_members[i].name),
+                  style: TerraTypography.monoLabel(
+                    palette.textPrimary,
+                    size: 12.5,
+                    weight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _members[i].name,
+                      style: TerraTypography.bodyStrong(
+                        palette.textPrimary,
+                        size: 13.5,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      _members[i].role,
+                      style: TerraTypography.monoLabel(
+                        palette.textMuted,
+                        size: 11,
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
-        ),
-        icon: const Icon(Icons.logout_rounded, size: 18),
-        label: const Text(
-          'Keluar',
-          style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
-        ),
-      ),
+        ],
+      ],
     );
   }
 }

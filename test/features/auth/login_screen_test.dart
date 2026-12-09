@@ -48,12 +48,15 @@ Finder get _logoTerra => find.byWidgetPredicate(
   (widget) => widget is Image && widget.semanticLabel == 'Logo TERRA',
 );
 
-Finder get _logoGoogle => find.byWidgetPredicate(
-  (widget) =>
-      widget is Image &&
-      widget.image is AssetImage &&
-      (widget.image as AssetImage).assetName == 'assets/icons/logo_google.png',
-);
+Finder get _logoGoogle => find.byWidgetPredicate((widget) {
+  if (widget is! Image) {
+    return false;
+  }
+  final provider = widget.image;
+  final resolved = provider is ResizeImage ? provider.imageProvider : provider;
+  return resolved is AssetImage &&
+      resolved.assetName == 'assets/icons/logo_google.png';
+});
 
 void main() {
   testWidgets('tombol tema berganti gelap ke terang dan sebaliknya', (

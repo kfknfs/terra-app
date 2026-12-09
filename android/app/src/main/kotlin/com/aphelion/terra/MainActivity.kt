@@ -1,8 +1,10 @@
 package com.aphelion.terra
 
 import android.app.NotificationManager
+import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -10,9 +12,13 @@ import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.FileProvider
+import androidx.core.content.pm.PackageInfoCompat
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.security.MessageDigest
 
 class MainActivity : FlutterActivity() {
 
@@ -103,6 +109,38 @@ class MainActivity : FlutterActivity() {
                     result.success(openNotificationSettings())
                 }
 
+                else -> result.notImplemented()
+            }
+        }
+
+        val updaterChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, UPDATER_CHANNEL_NAME)
+        updaterChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getInstalledVersion" -> result.success(getInstalledVersionMap())
+                "getUpdateCacheDir" -> {
+                    val dir = File(cacheDir, "updates").apply { mkdirs() }
+                    result.success(dir.absolutePath)
+                }
+                "canInstallPackages" -> result.success(canInstallUnknownApps())
+                "openInstallPermissionSettings" -> result.success(openInstallPermissionSettings())
+                "installApk" -> {
+                    val path = call.argument<String>("filePath")
+                    val expectedSha = call.argument<String>("expectedSha256")
+                    installApkSafely(path, expectedSha, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        val shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_SHARE_CHANNEL_NAME)
+        shareChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "shareCsvFile" -> {
+                    val fileName = call.argument<String>("fileName")
+                    val content = call.argument<String>("content")
+                    val subject = call.argument<String>("subject")
+                    shareCsvFileSafely(fileName, content, subject, result)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -286,7 +324,177 @@ class MainActivity : FlutterActivity() {
         return map
     }
 
+    private fun getInstalledVersionMap(): Map<String, Any?> {
+        return runCatching {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            mapOf(
+                "versionName" to (info.versionName ?: "1.3.0"),
+                "buildNumber" to PackageInfoCompat.getLongVersionCode(info).toInt(),
+            )
+        }.getOrElse {
+            mapOf("versionName" to "1.3.0", "buildNumber" to 5)
+        }
+    }
+
+    private fun canInstallUnknownApps(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            packageManager.canRequestPackageInstalls()
+        } else {
+            true
+        }
+    }
+
+    private fun openInstallPermissionSettings(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return true
+        }
+        val intent = Intent(
+            Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+            Uri.parse("package:$packageName"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startIntentSafely(intent) || openAppDetailsSettings()
+    }
+
+    private fun installApkSafely(
+        filePath: String?,
+        expectedSha256: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (filePath.isNullOrBlank()) {
+            result.error("INVALID_PATH", "Lokasi berkas APK kosong.", null)
+            return
+        }
+
+        val updatesDir = File(cacheDir, "updates").canonicalFile
+        val apkFile = File(filePath).canonicalFile
+        val allowedPrefix = updatesDir.path + File.separator
+        if (!apkFile.path.startsWith(allowedPrefix) || !apkFile.exists() || !apkFile.isFile) {
+            result.error("UNSAFE_PATH", "Lokasi berkas APK tidak valid.", null)
+            return
+        }
+
+        if (!expectedSha256.isNullOrBlank()) {
+            val actualHash = sha256Hex(apkFile)
+            if (!actualHash.equals(expectedSha256.trim(), ignoreCase = true)) {
+                apkFile.delete()
+                result.error(
+                    "CHECKSUM_MISMATCH",
+                    "Checksum SHA-256 berkas pembaruan tidak cocok.",
+                    null,
+                )
+                return
+            }
+        }
+
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", apkFile)
+        }.getOrNull()
+        if (uri == null) {
+            result.error("PROVIDER_ERROR", "Gagal menyiapkan URI berkas pembaruan.", null)
+            return
+        }
+
+        val installIntent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "application/vnd.android.package-archive")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val launched = startIntentSafely(installIntent)
+        if (launched) {
+            result.success(true)
+        } else {
+            result.error("INSTALLER_UNAVAILABLE", "Tidak ada pemasang APK di perangkat ini.", null)
+        }
+    }
+
+    private fun shareCsvFileSafely(
+        rawFileName: String?,
+        content: String?,
+        subject: String?,
+        result: MethodChannel.Result,
+    ) {
+        if (content.isNullOrEmpty()) {
+            result.error("EMPTY_CSV", "Isi laporan CSV kosong.", null)
+            return
+        }
+
+        val baseName = File(rawFileName ?: "terra_riwayat.csv")
+            .name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+        val safeName = when {
+            baseName.isEmpty() -> "terra_riwayat.csv"
+            baseName.endsWith(".csv", ignoreCase = true) -> baseName
+            else -> "$baseName.csv"
+        }
+
+        val exportsDir = File(cacheDir, "exports").apply { mkdirs() }.canonicalFile
+        val outFile = File(exportsDir, safeName).canonicalFile
+        if (!outFile.path.startsWith(exportsDir.path + File.separator)) {
+            result.error("UNSAFE_PATH", "Nama berkas ekspor tidak valid.", null)
+            return
+        }
+
+        runCatching {
+            outFile.writeText(content, Charsets.UTF_8)
+        }.onFailure {
+            result.error("WRITE_FAILED", "Gagal menyiapkan berkas CSV.", null)
+            return
+        }
+
+        val uri = runCatching {
+            FileProvider.getUriForFile(this, "$packageName.fileprovider", outFile)
+        }.getOrNull()
+        if (uri == null) {
+            result.error("PROVIDER_ERROR", "Gagal membuat URI berkas CSV.", null)
+            return
+        }
+
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/csv"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            if (!subject.isNullOrBlank()) {
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+            }
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(shareIntent, "Bagikan Laporan CSV TERRA").apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(chooser)) {
+            result.success(true)
+        } else {
+            result.error("SHARE_UNAVAILABLE", "Tidak ada aplikasi penerima ekspor CSV.", null)
+        }
+    }
+
+    private fun sha256Hex(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(16 * 1024)
+            while (true) {
+                val read = input.read(buffer)
+                if (read <= 0) break
+                digest.update(buffer, 0, read)
+            }
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
     companion object {
         private const val CHANNEL_NAME = "com.aphelion.terra/background_monitor"
+        private const val UPDATER_CHANNEL_NAME = "com.aphelion.terra/app_updater"
+        private const val FILE_SHARE_CHANNEL_NAME = "com.aphelion.terra/file_share"
     }
 }

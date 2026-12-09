@@ -2,46 +2,51 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 import '../../../../core/utils/number_format.dart';
+import '../../../../core/widgets/terra_user_avatar.dart';
 import '../../../auth/domain/app_user.dart';
 import '../../domain/dashboard_condition.dart';
 import '../dashboard_style.dart';
 
-/// Header Dashboard: logo, identitas node, pill kondisi, dan avatar pengguna.
+/// Bar atas ramping khusus tab Dashboard: logo TERRA, node, indikator kesegaran
+/// sinyal & latensi, serta avatar akun.
 class DashboardHeader extends StatelessWidget {
   const DashboardHeader({
     super.key,
     required this.user,
     required this.condition,
+    this.dataAge,
+    this.latency,
+    this.onAvatarTap,
   });
 
   final AppUser user;
   final DashboardCondition condition;
+  final Duration? dataAge;
+  final Duration? latency;
+  final VoidCallback? onAvatarTap;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
+    final logoCache = (32 * MediaQuery.devicePixelRatioOf(context))
+        .round()
+        .clamp(48, 160);
 
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.center,
       children: [
-        DecoratedBox(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            boxShadow: palette.brightness == Brightness.dark
-                ? null
-                : [
-                    BoxShadow(
-                      color: colors.cardShadow,
-                      blurRadius: 14,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
-          ),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(8),
           child: Image.asset(
-            'assets/images/Logo.png',
-            width: 40,
-            height: 40,
+            'assets/images/terra_logo_badge.png',
+            width: 32,
+            height: 32,
+            cacheWidth: logoCache,
+            cacheHeight: logoCache,
+            gaplessPlayback: true,
+            fit: BoxFit.cover,
             filterQuality: FilterQuality.high,
             semanticLabel: 'Logo TERRA',
           ),
@@ -50,59 +55,71 @@ class DashboardHeader extends StatelessWidget {
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
             children: [
               Text(
                 'TERRA',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 16,
+                style: TerraTypography.bodyStrong(
+                  palette.textPrimary,
+                  size: 14.5,
                   height: 1.1,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: 1.6,
-                  color: palette.textPrimary,
-                ),
+                ).copyWith(letterSpacing: 1.8),
               ),
-              const SizedBox(height: 3),
+              const SizedBox(height: 2),
               Text(
                 SensorLabels.node,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  color: palette.textMuted,
+                style: TerraTypography.monoLabel(
+                  palette.textMuted,
+                  size: 10.5,
+                  weight: FontWeight.w500,
                 ),
               ),
             ],
           ),
         ),
-        const SizedBox(width: 8),
-        _ConditionPill(condition: condition),
-        const SizedBox(width: 8),
-        _UserAvatar(name: user.namaTampilan),
+        const SizedBox(width: 6),
+        _LiveFreshnessTag(
+          condition: condition,
+          latency: latency,
+          dataAge: dataAge,
+        ),
+        SizedBox(width: onAvatarTap != null ? 4 : 6),
+        TerraUserAvatar(user: user, size: 32, onTap: onAvatarTap),
       ],
     );
   }
 }
 
-class _ConditionPill extends StatelessWidget {
-  const _ConditionPill({required this.condition});
+class _LiveFreshnessTag extends StatelessWidget {
+  const _LiveFreshnessTag({
+    required this.condition,
+    this.latency,
+    this.dataAge,
+  });
 
   final DashboardCondition condition;
+  final Duration? latency;
+  final Duration? dataAge;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final accent = condition.textColor(palette);
-    final soft = condition.soft(palette);
+    final dotColor = condition.textColor(palette);
+    final latText =
+        condition.isLive && latency != null && latency!.inMilliseconds > 0
+        ? ' · ${formatLatency(latency)}'
+        : '';
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 7.5, vertical: 4.5),
       decoration: BoxDecoration(
-        color: soft,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: accent.withValues(alpha: 0.24)),
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.line),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -110,60 +127,29 @@ class _ConditionPill extends StatelessWidget {
           Container(
             width: 6,
             height: 6,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: accent),
+            decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
           ),
           const SizedBox(width: 6),
           Text(
             condition.pillLabel,
             maxLines: 1,
-            style: TextStyle(
-              fontSize: 10.5,
-              height: 1,
-              fontWeight: FontWeight.w700,
-              color: accent,
+            style: TerraTypography.monoLabel(
+              palette.textPrimary,
+              size: 11,
+              weight: FontWeight.w600,
             ),
           ),
+          if (latText.isNotEmpty)
+            Text(
+              latText,
+              maxLines: 1,
+              style: TerraTypography.monoLabel(
+                palette.textMuted,
+                size: 10.5,
+                weight: FontWeight.w500,
+              ),
+            ),
         ],
-      ),
-    );
-  }
-}
-
-class _UserAvatar extends StatelessWidget {
-  const _UserAvatar({required this.name});
-
-  final String name;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
-    final initial = formatInitial(name);
-
-    return Tooltip(
-      message: name,
-      child: Semantics(
-        label: 'Pengguna $name',
-        image: true,
-        child: Container(
-          width: 36,
-          height: 36,
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: colors.avatarSurface,
-            border: Border.all(color: colors.avatarBorder, width: 1.2),
-          ),
-          child: Text(
-            initial,
-            style: TextStyle(
-              fontSize: 14,
-              height: 1,
-              fontWeight: FontWeight.w700,
-              color: colors.avatarText,
-            ),
-          ),
-        ),
       ),
     );
   }

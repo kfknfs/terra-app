@@ -70,30 +70,33 @@ class _ScenarioChip extends StatelessWidget {
     final palette = TerraPalette.of(context);
     final accent = palette.accent;
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(999),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 160),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected
-              ? accent.withValues(alpha: 0.16)
-              : palette.dashboard.chipSurface,
-          borderRadius: BorderRadius.circular(999),
-          border: Border.all(
+    return Material(
+      type: MaterialType.transparency,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+          decoration: BoxDecoration(
             color: selected
-                ? accent.withValues(alpha: 0.55)
-                : palette.dashboard.chipBorder,
+                ? accent.withValues(alpha: 0.16)
+                : palette.dashboard.chipSurface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(
+              color: selected
+                  ? accent.withValues(alpha: 0.55)
+                  : palette.dashboard.chipBorder,
+            ),
           ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            height: 1,
-            fontWeight: FontWeight.w600,
-            color: selected ? accent : palette.textSecondary,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 11,
+              height: 1,
+              fontWeight: FontWeight.w600,
+              color: selected ? accent : palette.textSecondary,
+            ),
           ),
         ),
       ),

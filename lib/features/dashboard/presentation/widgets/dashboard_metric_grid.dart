@@ -1,13 +1,20 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
+import '../../../../core/config/sensor_labels.dart';
+import '../../../../core/config/threshold_config.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../domain/dashboard_view_state.dart';
-import '../dashboard_style.dart';
+import '../../domain/realtime_telemetry.dart';
+import 'dashboard_card.dart';
 
-/// Grid 2×2 nilai sensor utama.
+/// Matriks telemetri tunggal berbasis garis hairline 1 px.
+///
+/// Menyatukan 4 pembacaan utama (`Roll`, `Pitch`, `Kelembapan`, `Getaran`),
+/// zona tanah (`soilZone`), diagnostik ADXL345 (`Sudut 3D`, `Median 2 dtk`),
+/// serta udara (`DHT22`) dalam satu pelat instrumen tanpa kartu duplikat dan
+/// tanpa kotak ikon berwarna.
 class DashboardMetricGrid extends StatelessWidget {
   const DashboardMetricGrid({super.key, required this.state});
 
@@ -16,184 +23,241 @@ class DashboardMetricGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
     final condition = state.condition;
     final telemetry = state.telemetry;
-    final accent = condition.accent(palette);
-    final valueColor = condition.isLive
-        ? palette.textPrimary
-        : palette.textSecondary;
-    final suffix = condition.isWaiting
-        ? 'MENUNGGU'
-        : (condition.isStale || condition.isOffline ? 'TERAKHIR' : null);
     final waiting = condition.isWaiting;
+    final isLive = condition.isLive;
+    final valueColor = isLive ? palette.textPrimary : palette.textSecondary;
 
-    return Column(
-      children: [
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _MetricCard(
-                  label: 'Roll',
-                  value: waiting ? '-' : formatAngle(telemetry?.roll),
-                  suffix: suffix,
-                  accent: accent,
-                  valueColor: valueColor,
-                  icon: _TiltGlyph(angle: 0, color: accent),
+    final rollAbs = waiting ? 0.0 : (telemetry?.roll?.abs() ?? 0.0);
+    final pitchAbs = waiting ? 0.0 : (telemetry?.pitch?.abs() ?? 0.0);
+    final moistureVal = waiting ? 0.0 : (telemetry?.moisture ?? 0.0);
+    final vibVal = waiting ? 0.0 : (telemetry?.vibrationGrams ?? 0.0);
+    final soilZone = waiting ? null : telemetry?.soilZone;
+
+    final suffix = waiting
+        ? 'MENUNGGU'
+        : (!isLive ? 'TERAKHIR' : null);
+
+    return DashboardCard(
+      padding: EdgeInsets.zero,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (!isLive && !waiting)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: palette.surfaceAlt,
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(15),
+                ),
+                border: Border(bottom: BorderSide(color: palette.line)),
+              ),
+              child: Text(
+                'Pembacaan terakhir (bukan data live)',
+                style: TerraTypography.monoLabel(
+                  palette.textMuted,
+                  size: 10.5,
+                  weight: FontWeight.w500,
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _MetricCard(
-                  label: 'Pitch',
-                  value: waiting ? '-' : formatAngle(telemetry?.pitch),
-                  suffix: suffix,
-                  accent: accent,
-                  valueColor: valueColor,
-                  icon: _TiltGlyph(angle: -0.42, color: accent),
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 10),
-        IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: _MetricCard(
-                  label: 'Kelembapan',
-                  value: waiting ? '-' : formatPercent(telemetry?.moisture),
-                  suffix: suffix,
-                  accent: accent,
-                  valueColor: valueColor,
-                  icon: Icon(
-                    Icons.water_drop_outlined,
-                    size: 20,
-                    color: accent,
+            ),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _InstrumentCell(
+                    label: 'Roll',
+                    sensorTag: SensorLabels.tilt,
+                    value: waiting ? '-' : formatAngle(telemetry?.roll),
+                    valueColor: valueColor,
+                    progress: (rollAbs / ThresholdConfig.tiltBahayaNormal).clamp(
+                      0.0,
+                      1.0,
+                    ),
+                    barColor: _tiltBarColor(palette, rollAbs, isLive),
+                    meta: suffix,
                   ),
                 ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _MetricCard(
-                  label: 'Getaran',
-                  value: waiting ? '-' : formatGram(telemetry?.vibrationGrams),
-                  suffix: suffix,
-                  accent: accent,
-                  valueColor: valueColor,
-                  icon: Icon(Icons.vibration_rounded, size: 20, color: accent),
+                VerticalDivider(width: 1, thickness: 1, color: palette.line),
+                Expanded(
+                  child: _InstrumentCell(
+                    label: 'Pitch',
+                    sensorTag: SensorLabels.tilt,
+                    value: waiting ? '-' : formatAngle(telemetry?.pitch),
+                    valueColor: valueColor,
+                    progress: (pitchAbs / ThresholdConfig.tiltBahayaNormal)
+                        .clamp(0.0, 1.0),
+                    barColor: _tiltBarColor(palette, pitchAbs, isLive),
+                    meta: suffix,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+          Divider(height: 1, thickness: 1, color: palette.line),
+          IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: _InstrumentCell(
+                    label: isLive ? 'Kelembapan' : 'Kadar air tanah terakhir',
+                    sensorTag: SensorLabels.moisture,
+                    value: waiting ? '-' : formatPercent(telemetry?.moisture),
+                    valueColor: valueColor,
+                    progress: (moistureVal / 100.0).clamp(0.0, 1.0),
+                    barColor: isLive
+                        ? (soilZone == TerraSoilZone.basah
+                              ? palette.warning
+                              : colors.chartMoisture)
+                        : palette.textMuted,
+                    meta: soilZone != null
+                        ? 'Zona: ${soilZone.label}'
+                        : suffix,
+                    metaColor: soilZone == TerraSoilZone.basah
+                        ? palette.warningText
+                        : palette.textMuted,
+                  ),
+                ),
+                VerticalDivider(width: 1, thickness: 1, color: palette.line),
+                Expanded(
+                  child: _InstrumentCell(
+                    label: 'Getaran',
+                    sensorTag: SensorLabels.vibration,
+                    value: waiting
+                        ? '-'
+                        : formatGram(telemetry?.vibrationGrams),
+                    valueColor: valueColor,
+                    progress: (vibVal / ThresholdConfig.vibrationMax).clamp(
+                      0.0,
+                      1.0,
+                    ),
+                    barColor: isLive
+                        ? (vibVal >= ThresholdConfig.vibrationEventThreshold
+                              ? palette.warning
+                              : colors.chartVibration)
+                        : palette.textMuted,
+                    meta: suffix,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!waiting) ...[
+            Divider(height: 1, thickness: 1, color: palette.line),
+            _SecondaryTelemetryRow(telemetry: telemetry),
+          ],
+        ],
+      ),
     );
+  }
+
+  Color _tiltBarColor(TerraPalette palette, double absDeg, bool isLive) {
+    if (!isLive) {
+      return palette.textMuted;
+    }
+    if (absDeg >= ThresholdConfig.tiltBahaya) {
+      return palette.danger;
+    }
+    if (absDeg >= ThresholdConfig.tiltWaspada) {
+      return palette.warning;
+    }
+    return palette.safe;
   }
 }
 
-class _MetricCard extends StatelessWidget {
-  const _MetricCard({
+class _InstrumentCell extends StatelessWidget {
+  const _InstrumentCell({
     required this.label,
+    required this.sensorTag,
     required this.value,
-    required this.suffix,
-    required this.accent,
     required this.valueColor,
-    required this.icon,
+    required this.progress,
+    required this.barColor,
+    this.meta,
+    this.metaColor,
   });
 
   final String label;
+  final String sensorTag;
   final String value;
-  final String? suffix;
-  final Color accent;
   final Color valueColor;
-  final Widget icon;
+  final double progress;
+  final Color barColor;
+  final String? meta;
+  final Color? metaColor;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
 
-    return Container(
-      padding: const EdgeInsets.all(13),
-      decoration: BoxDecoration(
-        color: colors.card,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: colors.cardBorder),
-      ),
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 12, 14, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisAlignment: MainAxisAlignment.center,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
           Row(
             children: [
-              Container(
-                width: 40,
-                height: 40,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: accent.withValues(alpha: 0.10),
-                  border: Border.all(color: accent.withValues(alpha: 0.45)),
-                ),
-                child: icon,
-              ),
-              const SizedBox(width: 9),
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.15,
-                        fontWeight: FontWeight.w500,
-                        color: palette.textMuted,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        value,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 21,
-                          height: 1,
-                          fontWeight: FontWeight.w700,
-                          letterSpacing: -0.4,
-                          color: valueColor,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.caption(palette.textMuted, size: 11.5),
+                ),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                sensorTag,
+                maxLines: 1,
+                style: TerraTypography.monoLabel(
+                  palette.textMuted,
+                  size: 9.5,
+                  weight: FontWeight.w500,
                 ),
               ),
             ],
           ),
-          if (suffix != null) ...[
-            const SizedBox(height: 5),
-            Padding(
-              padding: const EdgeInsets.only(left: 49),
-              child: Text(
-                suffix!,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 9,
-                  height: 1,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: 0.8,
-                  color: palette.textMuted,
-                ),
+          const SizedBox(height: 8),
+          Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TerraTypography.monoValue(valueColor, size: 21),
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: SizedBox(
+              height: 3,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ColoredBox(color: palette.surfaceAlt),
+                  FractionallySizedBox(
+                    alignment: Alignment.centerLeft,
+                    widthFactor: progress.clamp(0.0, 1.0),
+                    child: ColoredBox(color: barColor),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (meta != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              meta!,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TerraTypography.monoLabel(
+                metaColor ?? palette.textMuted,
+                size: 10.5,
+                weight: FontWeight.w600,
               ),
             ),
           ],
@@ -203,52 +267,86 @@ class _MetricCard extends StatelessWidget {
   }
 }
 
-/// Ikon lingkaran dengan garis miring untuk Roll/Pitch.
-class _TiltGlyph extends StatelessWidget {
-  const _TiltGlyph({required this.angle, required this.color});
+/// Baris ringkas terintegrasi untuk diagnostik ADXL345 (`3D` / `Med 2d`) dan
+/// sensor udara `DHT22` tanpa menambah kartu baru.
+class _SecondaryTelemetryRow extends StatelessWidget {
+  const _SecondaryTelemetryRow({required this.telemetry});
 
-  final double angle;
-  final Color color;
+  final RealtimeTelemetry? telemetry;
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 22,
-      height: 22,
-      child: CustomPaint(
-        painter: _TiltGlyphPainter(angle: angle, color: color),
+    final palette = TerraPalette.of(context);
+    final hasTiltDiag =
+        telemetry?.tilt3d != null || telemetry?.tiltMed2s != null;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.thermostat_outlined,
+                size: 15,
+                color: palette.textMuted,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Udara ${SensorLabels.air}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.caption(palette.textMuted, size: 11.5),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Flexible(
+                child: Text(
+                  '${formatTemperature(telemetry?.airTemp)} · '
+                  '${formatRelativeHumidity(telemetry?.airHumidity)}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TerraTypography.monoBody(
+                    palette.textPrimary,
+                    size: 12,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          if (hasTiltDiag) ...[
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              children: [
+                if (telemetry?.tilt3d != null)
+                  Text(
+                    'Sudut 3D: ${formatAngle(telemetry!.tilt3d)}',
+                    style: TerraTypography.monoLabel(
+                      palette.textSecondary,
+                      size: 10.5,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+                if (telemetry?.tiltMed2s != null)
+                  Text(
+                    'Median 2 dtk: ${formatAngle(telemetry!.tiltMed2s)}',
+                    style: TerraTypography.monoLabel(
+                      palette.textSecondary,
+                      size: 10.5,
+                      weight: FontWeight.w500,
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
-  }
-}
-
-class _TiltGlyphPainter extends CustomPainter {
-  const _TiltGlyphPainter({required this.angle, required this.color});
-
-  final double angle;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = math.min(size.width, size.height) / 2 - 1.2;
-    final ring = Paint()
-      ..color = color.withValues(alpha: 0.75)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.6;
-    canvas.drawCircle(center, radius, ring);
-
-    final line = Paint()
-      ..color = color
-      ..strokeWidth = 2
-      ..strokeCap = StrokeCap.round;
-    final dx = math.cos(angle) * radius * 0.62;
-    final dy = math.sin(angle) * radius * 0.62;
-    canvas.drawLine(center.translate(-dx, -dy), center.translate(dx, dy), line);
-  }
-
-  @override
-  bool shouldRepaint(covariant _TiltGlyphPainter oldDelegate) {
-    return oldDelegate.angle != angle || oldDelegate.color != color;
   }
 }

@@ -1,7 +1,9 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/config/sensor_labels.dart';
+import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
+import '../../../../core/theme/terra_typography.dart';
 import '../../../../core/utils/number_format.dart';
 import '../../domain/dashboard_condition.dart';
 import '../../domain/dashboard_view_state.dart';
@@ -9,12 +11,11 @@ import '../../domain/realtime_telemetry.dart';
 import '../../domain/terra_status.dart';
 import '../dashboard_style.dart';
 import 'dashboard_card.dart';
+import 'dashboard_status_meaning_card.dart';
+import 'terra_slope_clinometer.dart';
 
-/// Kartu ringkasan kondisi di bagian atas Dashboard.
-///
-/// Varian visual mengikuti kondisi: hero penuh warna untuk status live,
-/// sedangkan data usang, koneksi terputus, dan menunggu data memakai garis
-/// putus-putus agar jelas bukan pembacaan terkini.
+/// Pelat kondisi utama Dashboard ber-kontras tinggi (>= 11:1) dengan Signal
+/// Beacon solid dan Live Cross-Section Slope Clinometer.
 class DashboardHero extends StatelessWidget {
   const DashboardHero({super.key, required this.state, this.onRetry});
 
@@ -24,139 +25,247 @@ class DashboardHero extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
     final condition = state.condition;
     final accent = condition.accent(palette);
     final isLive = condition.isLive;
+    final isDark = palette.brightness == Brightness.dark;
 
-    return Container(
+    return DecoratedBox(
       decoration: BoxDecoration(
-        gradient: dashboardHeroGradient(palette, condition),
-        borderRadius: BorderRadius.circular(24),
-        border: isLive
-            ? Border.all(color: accent.withValues(alpha: 0.30))
-            : null,
-        boxShadow: [
-          BoxShadow(
-            color: palette.dashboard.heroShadow,
-            blurRadius: 24,
-            offset: const Offset(0, 10),
-          ),
-        ],
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: isLive ? Border.all(color: palette.line) : null,
+        boxShadow: isDark
+            ? null
+            : [
+                BoxShadow(
+                  color: colors.cardShadow,
+                  blurRadius: 14,
+                  offset: const Offset(0, 4),
+                ),
+              ],
       ),
-      child: Stack(
-        children: [
-          if (!isLive)
-            Positioned.fill(
-              child: CustomPaint(
-                painter: DashedRoundedBorderPainter(
-                  color: accent.withValues(alpha: 0.55),
-                  radius: 24,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(16),
+        child: Stack(
+          children: [
+            if (!isLive)
+              Positioned.fill(
+                child: CustomPaint(
+                  painter: DashedRoundedBorderPainter(
+                    color: palette.dashboard.dashedBorder,
+                    radius: 16,
+                  ),
                 ),
               ),
-            ),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
-            child: Column(
+            Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                // Signal Beacon Bar solid 3.5 px di tepi atas (sinyal status tanpa
+                // menumpahkan warna ke belakang teks).
+                AnimatedContainer(
+                  duration: TerraMotion.duration(context, TerraMotion.medium),
+                  curve: TerraMotion.curveOut,
+                  height: 3.5,
+                  width: double.infinity,
+                  color: accent,
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
                         children: [
-                          Text(
-                            'KETERANGAN BAHAYA',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 1.2,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2,
-                              color: condition.textColor(palette),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _eyebrowLabel(condition),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TerraTypography.eyebrow(
+                                    palette.textMuted,
+                                    size: 10.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 6),
+                                Row(
+                                  children: [
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 5,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: condition.solidBadgeBg(palette),
+                                          borderRadius: BorderRadius.circular(6),
+                                        ),
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              condition.icon,
+                                              size: 16,
+                                              color: condition.solidBadgeFg(
+                                                palette,
+                                              ),
+                                            ),
+                                            const SizedBox(width: 6),
+                                            Flexible(
+                                              child: Text(
+                                                condition.heroTitle,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TerraTypography.monoLabel(
+                                                  condition.solidBadgeFg(
+                                                    palette,
+                                                  ),
+                                                  size: isLive ? 14 : 12.5,
+                                                  weight: FontWeight.w700,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ],
                             ),
                           ),
-                          const SizedBox(height: 6),
-                          if (isLive)
-                            FittedBox(
-                              fit: BoxFit.scaleDown,
-                              alignment: Alignment.centerLeft,
-                              child: Text(
-                                condition.heroTitle,
-                                maxLines: 1,
-                                style: TextStyle(
-                                  fontSize: 34,
-                                  height: 1.04,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.6,
-                                  color: condition.textColor(palette),
-                                ),
-                              ),
-                            )
-                          else
-                            Text(
-                              condition.heroTitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 25,
-                                height: 1.08,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.4,
-                                color: condition.textColor(palette),
-                              ),
+                          const SizedBox(width: 6),
+                          IconButton(
+                            onPressed: () =>
+                                _openStatusGuideSheet(context, condition.status),
+                            tooltip: 'Arti Status',
+                            icon: Icon(
+                              Icons.info_outline_rounded,
+                              size: 20,
+                              color: palette.textMuted,
                             ),
+                            constraints: const BoxConstraints(
+                              minWidth: 44,
+                              minHeight: 44,
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                    _HeroBadge(condition: condition, accent: accent),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  _description(),
-                  style: TextStyle(
-                    fontSize: 13.5,
-                    height: 1.5,
-                    color: palette.textSecondary,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Wrap(spacing: 8, runSpacing: 8, children: _chips(palette)),
-                if (condition.isOffline && onRetry != null) ...[
-                  const SizedBox(height: 14),
-                  SizedBox(
-                    width: double.infinity,
-                    height: 46,
-                    child: FilledButton.icon(
-                      onPressed: () => onRetry!(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: palette.dashboard.retryButton,
-                        foregroundColor: palette.dashboard.retryButtonText,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
+                      const SizedBox(height: 12),
+                      TerraSlopeClinometer(
+                        condition: condition,
+                        telemetry: state.telemetry,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _description(),
+                        style: TerraTypography.body(
+                          palette.textPrimary,
+                          size: 13.5,
+                          height: 1.45,
                         ),
                       ),
-                      icon: const Icon(Icons.refresh_rounded, size: 19),
-                      label: const Text(
-                        'Coba sambungkan lagi',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                        ),
+                      const SizedBox(height: 12),
+                      Divider(height: 1, thickness: 1, color: palette.line),
+                      const SizedBox(height: 10),
+                      _ActuatorTelemetryStrip(
+                        items: _stripItems(palette),
+                        updatedLabel: _updatedMeta(),
                       ),
+                      if (condition.isOffline && onRetry != null) ...[
+                        const SizedBox(height: 12),
+                        TerraTapScale(
+                          child: SizedBox(
+                            width: double.infinity,
+                            height: 46,
+                            child: FilledButton.icon(
+                              onPressed: () => onRetry!(),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: palette.ctaBackground,
+                                foregroundColor: palette.ctaForeground,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(10),
+                                ),
+                              ),
+                              icon: const Icon(Icons.refresh_rounded, size: 18),
+                              label: Text(
+                                'Coba sambungkan lagi',
+                                style: TerraTypography.bodyStrong(
+                                  palette.ctaForeground,
+                                  size: 13.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openStatusGuideSheet(BuildContext context, TerraStatus? activeStatus) {
+    final palette = TerraPalette.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      useRootNavigator: true,
+      isScrollControlled: true,
+      backgroundColor: palette.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) {
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: palette.line,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                ],
+                ),
+                const SizedBox(height: 14),
+                DashboardStatusMeaningCard(
+                  activeStatus: activeStatus,
+                  framed: false,
+                ),
               ],
             ),
           ),
-        ],
-      ),
+        );
+      },
     );
+  }
+
+  String _eyebrowLabel(DashboardCondition condition) {
+    return switch (condition) {
+      DashboardCondition.aman => 'STATUS LERENG',
+      DashboardCondition.waspada => 'PERINGATAN DINI',
+      DashboardCondition.bahaya => 'PERINGATAN DARURAT',
+      DashboardCondition.dataUsang => 'PERINGATAN DATA',
+      DashboardCondition.koneksiTerputus => 'STATUS SAMBUNGAN',
+      DashboardCondition.menungguData => 'STATUS NODE',
+    };
   }
 
   String _description() {
@@ -201,7 +310,19 @@ class DashboardHero extends StatelessWidget {
         'dari node.';
   }
 
-  List<Widget> _chips(TerraPalette palette) {
+  String _updatedMeta() {
+    final condition = state.condition;
+    if (condition.isWaiting) {
+      return 'Menunggu';
+    }
+    final clock = formatClock(state.displayedUpdatedAt);
+    if (condition.isLive) {
+      return '$clock · ${formatRelative(state.dataAge)}';
+    }
+    return clock == '-' ? 'Offline' : 'Terakhir $clock';
+  }
+
+  List<_StripItem> _stripItems(TerraPalette palette) {
     final condition = state.condition;
     final telemetry = state.telemetry;
 
@@ -216,11 +337,11 @@ class DashboardHero extends StatelessWidget {
           : (status != null && status != TerraStatus.aman);
 
       return [
-        _HeroChip(
+        _StripItem(
           label: ledLabel,
           dotColor: dashboardLedColor(palette, effectiveLed),
         ),
-        _HeroChip(
+        _StripItem(
           label: buzzerLabel,
           dotColor: isBuzzerOn
               ? condition.accent(palette)
@@ -232,12 +353,8 @@ class DashboardHero extends StatelessWidget {
     if (condition.isStale) {
       final status = telemetry?.status;
       return [
-        _HeroChip(
-          label: 'Terakhir ${formatClock(state.displayedUpdatedAt)}',
-          dotColor: palette.dashboard.stale,
-        ),
         if (status != null)
-          _HeroChip(
+          _StripItem(
             label: 'Status terakhir: ${status.label}',
             dotColor: terminalStatusColor(palette, status),
           ),
@@ -245,32 +362,27 @@ class DashboardHero extends StatelessWidget {
     }
 
     if (condition.isOffline) {
-      final last = formatClock(state.displayedUpdatedAt);
       return [
-        _HeroChip(label: 'Mode offline', dotColor: palette.dashboard.offline),
-        _HeroChip(
-          label: 'Data tersimpan ${last == '-' ? '(tidak ada)' : last}',
-          dotColor: palette.dashboard.offline,
-        ),
+        _StripItem(label: 'Mode offline', dotColor: palette.dashboard.offline),
       ];
     }
 
     if (telemetry?.isSensorFault ?? false) {
       return [
-        _HeroChip(
+        _StripItem(
           label: 'Firebase: terhubung',
           dotColor: palette.dashboard.ledGreen,
         ),
-        _HeroChip(label: 'Sensor: gangguan', dotColor: palette.danger),
+        _StripItem(label: 'Sensor: gangguan', dotColor: palette.danger),
       ];
     }
 
     return [
-      _HeroChip(
+      _StripItem(
         label: 'Firebase: terhubung',
         dotColor: palette.dashboard.ledGreen,
       ),
-      _HeroChip(label: 'Node: menunggu', dotColor: palette.dashboard.ledYellow),
+      _StripItem(label: 'Node: menunggu', dotColor: palette.dashboard.ledYellow),
     ];
   }
 
@@ -302,7 +414,6 @@ class DashboardHero extends StatelessWidget {
   }
 }
 
-/// Warna status yang dipakai chip "status terakhir".
 Color terminalStatusColor(TerraPalette palette, TerraStatus status) {
   return switch (status) {
     TerraStatus.aman => palette.safe,
@@ -311,102 +422,67 @@ Color terminalStatusColor(TerraPalette palette, TerraStatus status) {
   };
 }
 
-class _HeroChip extends StatelessWidget {
-  const _HeroChip({required this.label, required this.dotColor});
+class _StripItem {
+  const _StripItem({required this.label, required this.dotColor});
 
   final String label;
   final Color dotColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      decoration: BoxDecoration(
-        color: palette.dashboard.chipSurface.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: palette.dashboard.chipBorder),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Container(
-            width: 7,
-            height: 7,
-            decoration: BoxDecoration(shape: BoxShape.circle, color: dotColor),
-          ),
-          const SizedBox(width: 7),
-          Flexible(
-            child: Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.1,
-                fontWeight: FontWeight.w600,
-                color: palette.textPrimary,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
 }
 
-class _HeroBadge extends StatelessWidget {
-  const _HeroBadge({required this.condition, required this.accent});
+class _ActuatorTelemetryStrip extends StatelessWidget {
+  const _ActuatorTelemetryStrip({
+    required this.items,
+    required this.updatedLabel,
+  });
 
-  final DashboardCondition condition;
-  final Color accent;
+  final List<_StripItem> items;
+  final String updatedLabel;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final filled = condition.isLive;
-    final iconColor = filled
-        ? (palette.brightness == Brightness.dark
-              ? palette.background
-              : Theme.of(context).colorScheme.onPrimary)
-        : accent;
 
-    return SizedBox(
-      width: 92,
-      height: 92,
-      child: Stack(
-        alignment: Alignment.center,
-        children: [
-          _ring(92, 0.08),
-          _ring(72, 0.14),
-          Container(
-            width: 54,
-            height: 54,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: filled
-                  ? accent
-                  : Color.alphaBlend(
-                      accent.withValues(alpha: 0.28),
-                      palette.surface,
-                    ),
-            ),
-            child: Icon(condition.icon, size: 26, color: iconColor),
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        for (final item in items)
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: item.dotColor,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                item.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TerraTypography.monoLabel(
+                  palette.textSecondary,
+                  size: 11,
+                  weight: FontWeight.w500,
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-    );
-  }
-
-  Widget _ring(double size, double alpha) {
-    return Container(
-      width: size,
-      height: size,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: accent.withValues(alpha: alpha),
-      ),
+        Text(
+          updatedLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TerraTypography.monoLabel(
+            palette.textMuted,
+            size: 11,
+            weight: FontWeight.w500,
+          ),
+        ),
+      ],
     );
   }
 }
