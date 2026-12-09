@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import 'geo_actions.dart';
 import 'terra_ai_models.dart';
 import 'terra_local_advisor.dart';
 
@@ -10,11 +11,13 @@ class TerraAiReply {
     required this.text,
     required this.source,
     this.fallbackNotice,
+    this.actions = const [],
   });
 
   final String text;
   final AiReplySource source;
   final String? fallbackNotice;
+  final List<GeoAction> actions;
 }
 
 /// Kontrak layanan AI TERRA agar mudah diganti dan diuji tanpa panggilan jaringan.
@@ -41,9 +44,14 @@ class LocalOnlyTerraAiGateway implements TerraAiGateway {
     required TerraSensorContext context,
     required List<AiChatMessage> recentMessages,
   }) async {
+    final rich = TerraLocalAdvisor.respondRich(
+      question: question,
+      context: context,
+    );
     return TerraAiReply(
-      text: TerraLocalAdvisor.respond(question: question, context: context),
+      text: rich.text,
       source: AiReplySource.localFallback,
+      actions: rich.actions,
     );
   }
 }

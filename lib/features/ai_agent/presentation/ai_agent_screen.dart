@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -12,19 +13,76 @@ import '../../dashboard/domain/dashboard_condition.dart';
 import '../../dashboard/domain/realtime_telemetry.dart';
 import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../domain/geo_actions.dart';
 import '../domain/terra_ai_models.dart';
 import '../providers/ai_agent_providers.dart';
+import '../providers/geo_companion_providers.dart';
 import 'widgets/geo_mascot_avatar.dart';
+
+/// Membuka chat Geo sebagai sheet di atas layar mana pun. Aksi yang dipilih
+/// pada gelembung ditutup lebih dulu, lalu diteruskan ke [onActionSelected].
+Future<void> showGeoChatSheet(
+  BuildContext context, {
+  required AppUser user,
+  required ValueChanged<GeoAction> onActionSelected,
+}) {
+  final palette = TerraPalette.of(context);
+  final container = ProviderScope.containerOf(context, listen: false);
+  container.read(geoCompanionControllerProvider.notifier).setChatOpen(true);
+  return showModalBottomSheet<void>(
+    context: context,
+    useRootNavigator: true,
+    isScrollControlled: true,
+    backgroundColor: palette.surface,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    builder: (sheetContext) {
+      final media = MediaQuery.of(sheetContext);
+      final available = media.size.height - media.viewInsets.bottom - media.padding.top - 8;
+      return Padding(
+        padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+        child: SizedBox(
+          height: math.min(media.size.height * 0.78, available),
+          child: AiAgentScreen(
+            user: user,
+            isSheet: true,
+            onClose: () => Navigator.of(sheetContext).pop(),
+            onActionSelected: (action) {
+              Navigator.of(sheetContext).pop();
+              onActionSelected(action);
+            },
+          ),
+        ),
+      );
+    },
+  ).whenComplete(() {
+    container.read(geoCompanionControllerProvider.notifier).setChatOpen(false);
+  });
+}
 
 /// Tab Asisten AI TERRA (Geo) ber-layout konsol analis lapangan:
 /// 1 bar header Geo ringkas + ruang chat lega dengan gelembung percakapan
 /// hangat + starter prompts hanya di awal percakapan + pemformatan balasan
 /// terstruktur.
 class AiAgentScreen extends ConsumerStatefulWidget {
-  const AiAgentScreen({super.key, required this.user, this.onOpenAbout});
+  const AiAgentScreen({
+    super.key,
+    required this.user,
+    this.onOpenAbout,
+    this.isSheet = false,
+    this.onClose,
+    this.onActionSelected,
+  });
 
   final AppUser user;
   final VoidCallback? onOpenAbout;
+
+  /// Tampil sebagai isi sheet chat melayang: ada pegangan tarik dan tombol tutup.
+  final bool isSheet;
+  final VoidCallback? onClose;
+  final ValueChanged<GeoAction>? onActionSelected;
 
   @override
   ConsumerState<AiAgentScreen> createState() => _AiAgentScreenState();
@@ -32,10 +90,10 @@ class AiAgentScreen extends ConsumerStatefulWidget {
 
 class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
   static const List<String> _quickPrompts = [
+    'Perkiraan kondisi hari ini',
     'Analisis kondisi saat ini',
+    'Tur fitur TERRA',
     'Langkah mitigasi sekarang',
-    'Ringkas riwayat 24 jam',
-    'Jelaskan ambang sensor',
   ];
 
   final TextEditingController _inputController = TextEditingController();
@@ -54,6 +112,9 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
       _draftRestoredBanner = true;
     }
     _inputController.addListener(_onDraftChanged);
+    if (ref.read(aiAgentControllerProvider).messages.length > 1) {
+      _scrollToBottomSoon(jump: true);
+    }
   }
 
   @override
@@ -83,16 +144,22 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
     });
   }
 
-  void _scrollToBottomSoon() {
+  void _scrollToBottomSoon({bool jump = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) {
         return;
       }
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: TerraMotion.duration(context, TerraMotion.medium),
-        curve: TerraMotion.curveOut,
-      );
+      final target = _scrollController.position.maxScrollExtent;
+      final duration = TerraMotion.duration(context, TerraMotion.medium);
+      if (jump || duration <= Duration.zero) {
+        _scrollController.jumpTo(target);
+      } else {
+        _scrollController.animateTo(
+          target,
+          duration: duration,
+          curve: TerraMotion.curveOut,
+        );
+      }
     });
   }
 
@@ -150,11 +217,26 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
         bottom: false,
         child: Column(
           children: [
+            if (widget.isSheet)
+              Padding(
+                padding: const EdgeInsets.only(top: 10, bottom: 2),
+                child: Center(
+                  child: Container(
+                    width: 36,
+                    height: 4,
+                    decoration: BoxDecoration(
+                      color: palette.line,
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                  ),
+                ),
+              ),
             _GeoConsoleHeader(
               condition: condition,
               telemetry: telemetry,
               includeLiveContext: aiState.includeLiveContext,
               isCloudConfigured: gateway.isCloudConfigured,
+              onClose: widget.isSheet ? widget.onClose : null,
               onToggleContext: () => ref
                   .read(aiAgentControllerProvider.notifier)
                   .toggleIncludeLiveContext(),
@@ -196,6 +278,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                         condition: condition,
                         isSensorFault: isSensorFault,
                         isWelcome: aiState.messages[i].id == 'welcome',
+                        onActionSelected: widget.onActionSelected,
                       ),
                     ),
                   ],
@@ -411,6 +494,7 @@ class _GeoConsoleHeader extends StatelessWidget {
     required this.isCloudConfigured,
     required this.onToggleContext,
     required this.onReset,
+    this.onClose,
   });
 
   final DashboardCondition condition;
@@ -419,6 +503,7 @@ class _GeoConsoleHeader extends StatelessWidget {
   final bool isCloudConfigured;
   final VoidCallback onToggleContext;
   final VoidCallback onReset;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -521,6 +606,20 @@ class _GeoConsoleHeader extends StatelessWidget {
                     minHeight: 44,
                   ),
                 ),
+                if (onClose != null)
+                  IconButton(
+                    onPressed: onClose,
+                    tooltip: 'Tutup chat Geo',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: palette.textMuted,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -635,6 +734,7 @@ class _ChatBubble extends StatelessWidget {
     required this.condition,
     required this.isSensorFault,
     required this.isWelcome,
+    this.onActionSelected,
   });
 
   final AiChatMessage message;
@@ -642,6 +742,7 @@ class _ChatBubble extends StatelessWidget {
   final DashboardCondition condition;
   final bool isSensorFault;
   final bool isWelcome;
+  final ValueChanged<GeoAction>? onActionSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -708,6 +809,23 @@ class _ChatBubble extends StatelessWidget {
               )
             else
               _FormattedDispatchText(text: message.text, palette: palette),
+            if (!isUser && message.actions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final action in message.actions)
+                    _GeoActionChip(
+                      action: action,
+                      palette: palette,
+                      onTap: onActionSelected == null
+                          ? null
+                          : () => onActionSelected!(action),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 5),
             Text(
               metaLabel,
@@ -840,6 +958,50 @@ class _LoadingBubble extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Tombol aksi Geo di bawah gelembung balasan, mis. Tunjukkan di layar.
+class _GeoActionChip extends StatelessWidget {
+  const _GeoActionChip({
+    required this.action,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final GeoAction action;
+  final TerraPalette palette;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerraTapScale(
+      enabled: onTap != null,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Icon(
+          action.isTour ? Icons.route_rounded : Icons.ads_click_rounded,
+          size: 16,
+        ),
+        label: Text(
+          action.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TerraTypography.caption(
+            palette.accent,
+            size: 12,
+          ).copyWith(fontWeight: FontWeight.w600),
+        ),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          foregroundColor: palette.accent,
+          backgroundColor: palette.surface,
+          side: BorderSide(color: palette.accent.withValues(alpha: 0.45)),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
     );
   }
 }

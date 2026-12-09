@@ -11,6 +11,8 @@ import '../../../core/theme/theme_mode_provider.dart';
 import '../../../core/utils/number_format.dart';
 import '../../../core/widgets/terra_user_avatar.dart';
 import '../../ai_agent/providers/ai_agent_providers.dart';
+import '../../ai_agent/domain/geo_actions.dart';
+import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../dashboard/presentation/widgets/dashboard_card.dart';
@@ -45,12 +47,15 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final themeMode = ref.watch(themeModeProvider);
     final monitorStatus = ref.watch(backgroundMonitorStatusProvider);
     final updateState = ref.watch(appUpdateControllerProvider);
+    final anchors = ref.watch(geoSpotlightRegistryProvider);
 
     return ColoredBox(
       color: palette.background,
       child: SafeArea(
         bottom: false,
         child: ListView(
+          // ignore: deprecated_member_use
+          cacheExtent: 3000,
           padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
           children: [
             Row(
@@ -97,14 +102,23 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
             const SizedBox(height: 8),
             _GroupedPlate(
               children: [
-                _AppearanceRow(themeMode: themeMode),
+                KeyedSubtree(
+                  key: anchors[GeoTargetId.aboutThemeToggle],
+                  child: _AppearanceRow(themeMode: themeMode),
+                ),
                 if (monitorStatus.isSupported)
-                  _BackgroundAlertSection(status: monitorStatus),
+                  KeyedSubtree(
+                    key: anchors[GeoTargetId.aboutBackgroundMonitor],
+                    child: _BackgroundAlertSection(status: monitorStatus),
+                  ),
                 _AppUpdateSection(state: updateState),
               ],
             ),
             const SizedBox(height: 12),
-            const _WarningSoundCard(),
+            KeyedSubtree(
+              key: anchors[GeoTargetId.aboutWarningSound],
+              child: const _WarningSoundCard(),
+            ),
             const SizedBox(height: 16),
             _SectionLabel(label: 'DOSSIER TEKNIS & INFORMASI'),
             const SizedBox(height: 8),
@@ -148,6 +162,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   ),
                 ),
                 _DossierRow(
+                  key: anchors[GeoTargetId.aboutTeamInfo],
                   icon: Icons.groups_outlined,
                   title: 'Tim Pengembang · IK-2B',
                   subtitle: '6 anggota · Kelompok Aphelion',
@@ -1156,6 +1171,7 @@ class _AppUpdateSectionState extends ConsumerState<_AppUpdateSection>
 
 class _DossierRow extends StatelessWidget {
   const _DossierRow({
+    super.key,
     required this.icon,
     required this.title,
     required this.subtitle,

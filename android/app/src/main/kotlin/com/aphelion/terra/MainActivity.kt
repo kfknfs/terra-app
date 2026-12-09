@@ -1,16 +1,21 @@
 package com.aphelion.terra
 
+import android.Manifest
 import android.app.NotificationManager
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -19,11 +24,13 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
 
     private var monitorChannel: MethodChannel? = null
     private var pendingEmergencyAlarm: Map<String, Any?>? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -147,6 +154,18 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        val locationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOCATION_CHANNEL_NAME)
+        locationChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasLocationPermission" -> result.success(hasCoarseLocationPermission())
+                "getCurrentCoordinates" -> {
+                    val requestPermission = call.argument<Boolean>("requestPermission") ?: false
+                    handleCoordinatesRequest(requestPermission, result)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         val shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_SHARE_CHANNEL_NAME)
         shareChannel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -159,6 +178,119 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun hasCoarseLocationPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun handleCoordinatesRequest(requestPermission: Boolean, result: MethodChannel.Result) {
+        if (hasCoarseLocationPermission()) {
+            readCoordinates(result)
+            return
+        }
+        if (!requestPermission) {
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        if (pendingLocationResult != null) {
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        pendingLocationResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+            REQ_COARSE_LOCATION,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_COARSE_LOCATION) {
+            return
+        }
+        val pending = pendingLocationResult ?: return
+        pendingLocationResult = null
+        val granted = grantResults.isNotEmpty() &&
+            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            readCoordinates(pending)
+        } else {
+            pending.success(mapOf("status" to "denied"))
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun readCoordinates(result: MethodChannel.Result) {
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (manager == null) {
+            result.success(mapOf("status" to "unavailable"))
+            return
+        }
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
+        var best: Location? = null
+        for (provider in providers) {
+            val candidate = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (best == null || candidate.time > best.time) {
+                best = candidate
+            }
+        }
+        val freshLimitMs = 60L * 60L * 1000L
+        val fresh = best != null && System.currentTimeMillis() - best.time <= freshLimitMs
+        if (fresh) {
+            result.success(locationMap(best!!))
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            result.success(if (best != null) locationMap(best) else mapOf("status" to "unavailable"))
+            return
+        }
+        val provider = providers.firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+        if (provider == null) {
+            result.success(if (best != null) locationMap(best) else mapOf("status" to "unavailable"))
+            return
+        }
+        val replied = AtomicBoolean(false)
+        val fallback = best
+        val reply = { location: Location? ->
+            if (replied.compareAndSet(false, true)) {
+                val chosen = location ?: fallback
+                result.success(if (chosen != null) locationMap(chosen) else mapOf("status" to "unavailable"))
+            }
+        }
+        val timeout = android.os.Handler(mainLooper)
+        timeout.postDelayed({ reply(null) }, LOCATION_TIMEOUT_MS)
+        runCatching {
+            manager.getCurrentLocation(provider, null, mainExecutor) { location ->
+                timeout.removeCallbacksAndMessages(null)
+                reply(location)
+            }
+        }.onFailure {
+            timeout.removeCallbacksAndMessages(null)
+            reply(null)
+        }
+    }
+
+    private fun locationMap(location: Location): Map<String, Any?> {
+        return mapOf(
+            "status" to "ok",
+            "latitude" to location.latitude,
+            "longitude" to location.longitude,
+            "provider" to (location.provider ?: "unknown"),
+        )
     }
 
     private fun handleEmergencyIntent(intent: Intent?) {
@@ -511,5 +643,8 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_NAME = "com.aphelion.terra/background_monitor"
         private const val UPDATER_CHANNEL_NAME = "com.aphelion.terra/app_updater"
         private const val FILE_SHARE_CHANNEL_NAME = "com.aphelion.terra/file_share"
+        private const val LOCATION_CHANNEL_NAME = "com.aphelion.terra/device_location"
+        private const val REQ_COARSE_LOCATION = 4102
+        private const val LOCATION_TIMEOUT_MS = 4000L
     }
 }

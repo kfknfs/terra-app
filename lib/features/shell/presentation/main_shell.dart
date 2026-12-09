@@ -8,7 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
 import '../../about/presentation/about_screen.dart';
+import '../../ai_agent/domain/geo_actions.dart';
 import '../../ai_agent/presentation/ai_agent_screen.dart';
+import '../../ai_agent/presentation/widgets/geo_annotation_overlay.dart';
+import '../../ai_agent/presentation/widgets/geo_living_mascot.dart';
+import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
@@ -202,6 +206,25 @@ class _MainShellState extends ConsumerState<MainShell>
     }
   }
 
+  void _openGeoChat() {
+    if (!mounted || ref.read(activeAlarmAlertProvider) != null) {
+      return;
+    }
+    unawaited(
+      showGeoChatSheet(
+        context,
+        user: widget.user,
+        onActionSelected: _onGeoAction,
+      ),
+    );
+  }
+
+  void _onGeoAction(GeoAction action) {
+    ref
+        .read(geoCompanionControllerProvider.notifier)
+        .startGuide(action.isTour ? terraQuickTourSteps : [action]);
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
@@ -243,6 +266,27 @@ class _MainShellState extends ConsumerState<MainShell>
       }
     });
 
+    ref.listen<GeoGuideSession?>(
+      geoCompanionControllerProvider.select((s) => s.guide),
+      (previous, next) {
+        if (next != null) {
+          _selectTab(next.current.target.tabIndex);
+        }
+      },
+    );
+
+    final geoGuideActive = ref.watch(
+      geoCompanionControllerProvider.select((s) => s.guide != null),
+    );
+    final geoMenuOpen = ref.watch(
+      geoCompanionControllerProvider.select((s) => s.isMenuOpen),
+    );
+    final geoChatOpen = ref.watch(
+      geoCompanionControllerProvider.select((s) => s.isChatOpen),
+    );
+    final alarmActive = ref.watch(activeAlarmAlertProvider) != null;
+    final topInset = MediaQuery.paddingOf(context).top;
+
     final isDark = palette.brightness == Brightness.dark;
     final overlayStyle =
         (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
@@ -258,36 +302,59 @@ class _MainShellState extends ConsumerState<MainShell>
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: PopScope(
-        canPop: _index == 0,
+        canPop: _index == 0 && !geoGuideActive && !geoMenuOpen,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _index != 0) {
+          if (didPop) {
+            return;
+          }
+          final geo = ref.read(geoCompanionControllerProvider.notifier);
+          if (geoGuideActive) {
+            geo.dismissGuide();
+          } else if (geoMenuOpen) {
+            geo.setMenuOpen(false);
+          } else if (_index != 0) {
             _selectTab(0);
           }
         },
         child: Scaffold(
           backgroundColor: palette.background,
-          body: TerraTabViewport(
-            index: _index,
+          body: Stack(
+            fit: StackFit.expand,
             children: [
-              DashboardScreen(
-                user: widget.user,
-                onOpenAbout: () => _selectTab(3),
+              TerraTabViewport(
+                index: _index,
+                children: [
+                  DashboardScreen(
+                    user: widget.user,
+                    onOpenAbout: () => _selectTab(2),
+                  ),
+                  _visitedTabs.contains(1)
+                      ? HistoryScreen(
+                          user: widget.user,
+                          onOpenAbout: () => _selectTab(2),
+                        )
+                      : const SizedBox.shrink(),
+                  _visitedTabs.contains(2)
+                      ? AboutScreen(user: widget.user)
+                      : const SizedBox.shrink(),
+                ],
               ),
-              _visitedTabs.contains(1)
-                  ? HistoryScreen(
-                      user: widget.user,
-                      onOpenAbout: () => _selectTab(3),
-                    )
-                  : const SizedBox.shrink(),
-              _visitedTabs.contains(2)
-                  ? AiAgentScreen(
-                      user: widget.user,
-                      onOpenAbout: () => _selectTab(3),
-                    )
-                  : const SizedBox.shrink(),
-              _visitedTabs.contains(3)
-                  ? AboutScreen(user: widget.user)
-                  : const SizedBox.shrink(),
+              Positioned.fill(
+                child: GeoFloatingDock(
+                  hidden: alarmActive ||
+                      geoGuideActive ||
+                      geoChatOpen ||
+                      updateState.shouldPresentPrompt,
+                  topInset: topInset,
+                  onOpenChat: _openGeoChat,
+                ),
+              ),
+              Positioned.fill(
+                child: GeoAnnotationOverlay(
+                  topInset: topInset,
+                  onAskGeo: _openGeoChat,
+                ),
+              ),
             ],
           ),
           bottomNavigationBar: TerraBottomNavigationBar(
@@ -452,6 +519,10 @@ class _MainShellState extends ConsumerState<MainShell>
 
     // Alarm darurat selalu memprioritaskan pop-up keselamatan di atas modal lain.
     _closeActiveUpdateRoute();
+    ref.read(geoCompanionControllerProvider.notifier).dismissAllForEmergency();
+    if (ref.read(geoCompanionControllerProvider).isChatOpen && mounted) {
+      Navigator.of(context, rootNavigator: true).maybePop();
+    }
     if (_setupSheetOpen && mounted) {
       _setupSheetOpen = false;
       Navigator.of(context, rootNavigator: true).maybePop();

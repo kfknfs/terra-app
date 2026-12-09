@@ -26,6 +26,15 @@ abstract final class AppConfig {
 
   /// Benar apabila kunci Gemini disuntikkan saat proses build.
   static bool get hasGeminiApiKey => geminiApiKey.trim().isNotEmpty;
+
+  /// Alamat proxy AI opsional dari `--dart-define=TERRA_AI_PROXY_URL=...`.
+  /// Bila diisi, kunci Gemini tidak perlu berada di dalam APK.
+  static const String aiProxyUrl = String.fromEnvironment(
+    'TERRA_AI_PROXY_URL',
+    defaultValue: '',
+  );
+
+  static bool get hasAiProxyUrl => aiProxyUrl.trim().isNotEmpty;
 }
 
 /// Logika murni pemilihan mode data agar mudah diuji.

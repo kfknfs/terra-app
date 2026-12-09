@@ -5,7 +5,8 @@ import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/theme/terra_typography.dart';
 
 /// Navigasi bawah dengan garis indikator atas (`2.2 px`) dan aksen biru aktif
-/// untuk tab Dashboard, Riwayat, Asisten, dan Tentang.
+/// untuk tab Dashboard, Riwayat, dan Tentang. Asisten Geo kini melayang di
+/// atas semua tab.
 class TerraBottomNavigationBar extends StatelessWidget {
   const TerraBottomNavigationBar({
     super.key,
@@ -28,11 +29,6 @@ class TerraBottomNavigationBar extends StatelessWidget {
       label: 'Riwayat',
       icon: Icons.timeline_outlined,
       activeIcon: Icons.timeline_rounded,
-    ),
-    _NavItem(
-      label: 'Asisten',
-      icon: Icons.chat_bubble_outline_rounded,
-      activeIcon: Icons.chat_bubble_rounded,
     ),
     _NavItem(
       label: 'Tentang',
@@ -62,7 +58,7 @@ class TerraBottomNavigationBar extends StatelessWidget {
                   child: _NavButton(
                     item: _items[i],
                     selected: i == index,
-                    showBadge: i == 3 && showAboutBadge,
+                    showBadge: i == 2 && showAboutBadge,
                     onTap: () => onChanged(i),
                   ),
                 ),
