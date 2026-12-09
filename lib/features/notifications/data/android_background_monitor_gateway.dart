@@ -166,6 +166,35 @@ class AndroidBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> openNotificationSettings() =>
       _invokeSettings('openNotificationSettings');
 
+  @override
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async {
+    if (!_isAndroid) {
+      return false;
+    }
+    try {
+      final scheduled = await _channel.invokeMethod<bool>(
+        'scheduleTestOverlayAlarm',
+        <String, Object?>{'delaySeconds': delaySeconds},
+      );
+      return scheduled ?? false;
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal menjadwalkan uji pop-up latar: $error');
+      return false;
+    }
+  }
+
+  @override
+  Future<void> dismissEmergencyOverlay() async {
+    if (!_isAndroid) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<bool>('dismissEmergencyOverlay');
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal menutup overlay darurat: $error');
+    }
+  }
+
   Future<void> _invokeSettings(String method) async {
     if (!_isAndroid) {
       return;

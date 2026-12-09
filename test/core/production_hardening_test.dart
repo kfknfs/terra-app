@@ -114,6 +114,12 @@ class _SlowToggleBackgroundGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openOverlaySettings() async {}
+
+  @override
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
+
+  @override
+  Future<void> dismissEmergencyOverlay() async {}
 }
 
 void main() {

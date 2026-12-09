@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'terra_palette.dart';
 import 'terra_typography.dart';
 
-/// Tema instrumen TERRA memakai Carbon Obsidian (gelap), Warm Field Paper
-/// (terang), dan bundel font lokal IBM Plex Sans + JetBrains Mono.
+/// Tema hybrid TERRA memakai palet Navy (gelap) dan Slate terang + Biru,
+/// dipadukan bundel font lokal IBM Plex Sans dan JetBrains Mono untuk angka.
 abstract final class AppTheme {
   static ThemeData get dark => _build(TerraPalette.dark);
 

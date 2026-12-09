@@ -15,6 +15,7 @@ import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
 import '../../dashboard/presentation/widgets/dashboard_card.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
+import '../../notifications/presentation/background_readiness_widgets.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../notifications/providers/warning_sound_provider.dart';
 import '../../updater/presentation/app_update_dialog.dart';
@@ -844,6 +845,8 @@ class _BackgroundAlertSectionState
               ),
             ],
           ],
+          const SizedBox(height: 10),
+          BackgroundOverlayTestAction(status: status),
         ],
       ),
     );

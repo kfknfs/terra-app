@@ -175,6 +175,12 @@ class _FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   @override
   Future<void> openNotificationSettings() async {}
 
+  @override
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
+
+  @override
+  Future<void> dismissEmergencyOverlay() async {}
+
   Future<void> dispose() async {
     await _alarmController.close();
   }

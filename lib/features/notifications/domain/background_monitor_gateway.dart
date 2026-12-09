@@ -130,6 +130,8 @@ abstract interface class BackgroundMonitorGateway {
   Future<void> openFullScreenIntentSettings();
   Future<void> openBatteryOptimizationSettings();
   Future<void> openNotificationSettings();
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5});
+  Future<void> dismissEmergencyOverlay();
 }
 
 /// Implementasi tanpa aksi untuk unit/widget test serta platform non-Android.
@@ -177,4 +179,10 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openNotificationSettings() async {}
+
+  @override
+  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
+
+  @override
+  Future<void> dismissEmergencyOverlay() async {}
 }

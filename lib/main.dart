@@ -20,12 +20,15 @@ Future<void> main() async {
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
   WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
   AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
+  BackgroundSetupPromptStorage bgPromptStorage =
+      InMemoryBackgroundSetupPromptStorage();
 
   try {
     final preferences = await SharedPreferences.getInstance();
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
     warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
     aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
+    bgPromptStorage = SharedPreferencesBackgroundSetupPromptStorage(preferences);
   } on Object catch (error) {
     debugPrint('TERRA: gagal memuat preferensi lokal: $error');
   }
@@ -43,6 +46,7 @@ Future<void> main() async {
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
         warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
         aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
+        backgroundSetupPromptStorageProvider.overrideWithValue(bgPromptStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(
           backgroundMonitorGateway,

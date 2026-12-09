@@ -129,6 +129,8 @@ class TerraMonitorService : Service() {
     override fun onDestroy() {
         isRunning = false
         detachFirebaseListeners()
+        TerraEmergencyOverlay.cancelPendingSimulation()
+        TerraEmergencyOverlay.dismiss(this)
         super.onDestroy()
     }
 
@@ -267,6 +269,7 @@ class TerraMonitorService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (status == "AMAN") {
             prefs.edit().remove(KEY_LAST_ALERT_PAYLOAD).apply()
+            TerraEmergencyOverlay.dismiss(this)
             manager?.cancel(WASPADA_NOTIF_ID)
             manager?.cancel(BAHAYA_NOTIF_ID)
             return
@@ -304,6 +307,15 @@ class TerraMonitorService : Service() {
         }
 
         if (previousStatus == status) {
+            if (status == "BAHAYA" && TerraEmergencyOverlay.isShowing) {
+                val vibLabel = if (vibDelta != null) "${vibNumberFormat.format(vibDelta)} g" else "-"
+                TerraEmergencyOverlay.updateIfShowing(
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = "Node-01 · LED Merah · Buzzer Aktif",
+                )
+            }
             return
         }
 
@@ -647,13 +659,34 @@ class TerraMonitorService : Service() {
                 val screenInteractive = powerManager?.isInteractive ?: true
                 val isLocked = keyguardManager?.isKeyguardLocked ?: false
 
-                // Jika punya izin overlay atau layar terkunci/mati, langsung buka dialog pop-up BAHAYA ke layar.
-                if (canOverlay || !screenInteractive || isLocked) {
-                    runCatching {
-                        context.startActivity(alarmIntent)
-                    }.onFailure { err ->
-                        Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}")
+                // Saat pengguna memakai app lain, tampilkan kartu darurat di atas layar aktif.
+                if (canOverlay && screenInteractive && !isLocked) {
+                    val vibration = payloadBundle.getDouble("vibration_delta", Double.NaN)
+                    val vibLabel = if (vibration.isNaN()) "-" else "${DecimalFormat("0.00", DecimalFormatSymbols(Locale.forLanguageTag("id-ID"))).format(vibration)} g"
+                    val metaLabel = if (previousStatus != null) {
+                        "Node-01 · $previousStatus -> BAHAYA · LED Merah"
+                    } else {
+                        "Node-01 · Status BAHAYA · LED Merah"
                     }
+                    val shown = TerraEmergencyOverlay.show(
+                        context = context,
+                        title = "Status BAHAYA",
+                        directive = "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan.",
+                        tiltLabel = payloadBundle.getString("tilt_label") ?: "-",
+                        moistureLabel = payloadBundle.getString("moist_label") ?: "-",
+                        vibrationLabel = vibLabel,
+                        metaLabel = metaLabel,
+                        isSimulation = false,
+                        openTerraIntent = alarmIntent,
+                    )
+                    if (!shown) {
+                        runCatching { context.startActivity(alarmIntent) }
+                            .onFailure { err -> Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}") }
+                    }
+                } else if (!screenInteractive || isLocked) {
+                    TerraEmergencyOverlay.dismiss(context)
+                    runCatching { context.startActivity(alarmIntent) }
+                        .onFailure { err -> Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}") }
                 }
             }
         }

@@ -80,8 +80,8 @@ extension DashboardConditionStyle on DashboardCondition {
   }
 }
 
-/// Latar halaman bersih Carbon Obsidian / Warm Field Paper tanpa tumpahan
-/// gradien warna status yang mengotori keterbacaan teks.
+/// Latar halaman bersih Navy/Slate tanpa tumpahan gradien warna status yang
+/// mengotori keterbacaan teks.
 LinearGradient dashboardPageGradient(
   TerraPalette palette,
   DashboardCondition condition,

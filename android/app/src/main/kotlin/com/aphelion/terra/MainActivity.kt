@@ -39,9 +39,9 @@ class MainActivity : FlutterActivity() {
     override fun onResume() {
         super.onResume()
         TerraMonitorService.isAppForeground = true
-        // Aplikasi kini di depan: pop-up in-app mengambil alih, jadi notifikasi
-        // tray WASPADA/BAHAYA (termasuk BAHAYA ongoing) dibatalkan.
+        // Flutter menangani notifikasi status saat aplikasi kembali ke depan.
         TerraMonitorService.cancelStatusAlerts(this)
+        TerraEmergencyOverlay.dismiss(this)
     }
 
     override fun onPause() {
@@ -107,6 +107,21 @@ class MainActivity : FlutterActivity() {
 
                 "openNotificationSettings" -> {
                     result.success(openNotificationSettings())
+                }
+
+                "scheduleTestOverlayAlarm" -> {
+                    val delaySeconds = (call.argument<Int>("delaySeconds") ?: 5).coerceIn(1, 30)
+                    if (!TerraEmergencyOverlay.canDrawOverlays(this)) {
+                        result.success(false)
+                    } else {
+                        TerraEmergencyOverlay.scheduleSimulation(applicationContext, delaySeconds)
+                        result.success(true)
+                    }
+                }
+
+                "dismissEmergencyOverlay" -> {
+                    TerraEmergencyOverlay.dismiss(this)
+                    result.success(true)
                 }
 
                 else -> result.notImplemented()

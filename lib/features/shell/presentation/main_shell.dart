@@ -17,6 +17,7 @@ import '../../notifications/domain/alarm_sound_gateway.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/domain/local_notification_gateway.dart';
 import '../../notifications/domain/status_alert_tracker.dart';
+import '../../notifications/presentation/background_readiness_widgets.dart';
 import '../../notifications/presentation/status_alarm_dialog.dart';
 import '../../notifications/providers/notification_providers.dart';
 import '../../notifications/providers/warning_sound_provider.dart';
@@ -43,6 +44,7 @@ class _MainShellState extends ConsumerState<MainShell>
   final Set<int> _visitedTabs = <int>{0};
   bool _alarmDialogOpen = false;
   bool _updateDialogOpen = false;
+  bool _setupSheetOpen = false;
   RawDialogRoute<void>? _alarmRoute;
   RawDialogRoute<void>? _updateRoute;
   StreamSubscription<String?>? _notifTapSub;
@@ -63,8 +65,7 @@ class _MainShellState extends ConsumerState<MainShell>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
-    _appResumed =
-        lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    _appResumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
     _soundGateway = ref.read(alarmSoundGatewayProvider);
     _notificationGateway = ref.read(localNotificationGatewayProvider);
     _notifTapSub = _notificationGateway.onNotificationTap.listen((_) {
@@ -97,9 +98,9 @@ class _MainShellState extends ConsumerState<MainShell>
         _scheduleOpenAlarmDialog();
       }
       unawaited(
-        ref.read(appUpdateControllerProvider.notifier).checkForUpdate(
-              silent: true,
-            ),
+        ref
+            .read(appUpdateControllerProvider.notifier)
+            .checkForUpdate(silent: true),
       );
     });
   }
@@ -136,6 +137,49 @@ class _MainShellState extends ConsumerState<MainShell>
         await ref.read(backgroundMonitorStatusProvider.notifier).refresh();
       }
     }
+    if (!mounted) {
+      return;
+    }
+
+    final latestStatus = ref.read(backgroundMonitorStatusProvider);
+    final needsSetup =
+        latestStatus.isSupported &&
+        latestStatus.monitorEnabled &&
+        (!latestStatus.overlayEnabled ||
+            !latestStatus.ignoringBatteryOptimizations ||
+            latestStatus.needsFullScreenIntentPermission);
+    final promptStorage = ref.read(backgroundSetupPromptStorageProvider);
+    if (needsSetup &&
+        !promptStorage.readHasPrompted() &&
+        !_alarmDialogOpen &&
+        !_updateDialogOpen &&
+        ref.read(activeAlarmAlertProvider) == null) {
+      await promptStorage.markPrompted();
+      if (mounted) {
+        _scheduleOpenSetupSheet();
+      }
+    }
+  }
+
+  void _scheduleOpenSetupSheet() {
+    if (_setupSheetOpen || _alarmDialogOpen || _updateDialogOpen || !mounted) {
+      return;
+    }
+    _setupSheetOpen = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted ||
+          _alarmDialogOpen ||
+          _updateDialogOpen ||
+          ref.read(activeAlarmAlertProvider) != null) {
+        _setupSheetOpen = false;
+        return;
+      }
+      try {
+        await showBackgroundPermissionSetupSheet(context);
+      } finally {
+        _setupSheetOpen = false;
+      }
+    });
   }
 
   void _handleNativeAlarm(Map<String, Object?> payload) {
