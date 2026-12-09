@@ -2,9 +2,11 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
-import '../../../../core/theme/terra_typography.dart';
 
-/// Tombol masuk dengan Google ber-kontras tinggi tanpa glow biru.
+/// Tombol masuk dengan Google.
+///
+/// Tetap memakai callback dan status loading yang sama dengan logic lama,
+/// hanya tampilannya yang mengikuti desain awal TERRA.
 class TerraGoogleButton extends StatelessWidget {
   const TerraGoogleButton({
     super.key,
@@ -19,63 +21,78 @@ class TerraGoogleButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = TerraPalette.of(context);
-    final isDark = palette.brightness == Brightness.dark;
-    final bg = isDark ? const Color(0xFFF3F4F6) : const Color(0xFFFFFFFF);
-    final fg = const Color(0xFF141619);
-    final borderColor = isDark ? const Color(0xFFF3F4F6) : const Color(0xFF141619);
+    final colors = TerraPalette.of(context).login;
 
     return TerraTapScale(
       enabled: !isLoading,
-      child: SizedBox(
-        height: 52 * scale,
-        width: double.infinity,
-        child: ElevatedButton(
-          onPressed: isLoading ? null : onPressed,
-          style: ElevatedButton.styleFrom(
-            backgroundColor: bg,
-            foregroundColor: fg,
-            disabledBackgroundColor: bg.withValues(alpha: 0.72),
-            disabledForegroundColor: fg.withValues(alpha: 0.6),
-            elevation: 0,
-            padding: EdgeInsets.symmetric(horizontal: 18 * scale),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: borderColor, width: isDark ? 1 : 1.2),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14 * scale),
+          boxShadow: [
+            BoxShadow(
+              color: colors.accentSoft,
+              blurRadius: 20 * scale,
+              offset: Offset(0, 8 * scale),
             ),
-          ),
-          child: isLoading
-              ? SizedBox.square(
-                  dimension: 20 * scale,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2,
-                    color: fg,
-                  ),
-                )
-              : Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Image.asset(
-                      'assets/icons/logo_google.png',
-                      width: 20,
-                      height: 20,
-                      cacheWidth: 64,
-                      cacheHeight: 64,
-                      gaplessPlayback: true,
-                      filterQuality: FilterQuality.high,
-                      excludeFromSemantics: true,
+          ],
+        ),
+        child: SizedBox(
+          height: 55 * scale,
+          width: double.infinity,
+          child: ElevatedButton(
+            onPressed: isLoading ? null : onPressed,
+            style: ElevatedButton.styleFrom(
+              backgroundColor: colors.buttonSurface,
+              foregroundColor: colors.buttonText,
+              disabledBackgroundColor: colors.buttonSurface,
+              disabledForegroundColor: colors.buttonText.withValues(alpha: 0.6),
+              elevation: 0,
+              padding: EdgeInsets.symmetric(horizontal: 18 * scale),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14 * scale),
+                side: BorderSide(color: colors.buttonBorder),
+              ),
+            ),
+            child: isLoading
+                ? SizedBox.square(
+                    dimension: 20 * scale,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: colors.buttonText,
                     ),
-                    SizedBox(width: 12 * scale),
-                    Flexible(
-                      child: Text(
-                        'Masuk dengan Google',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TerraTypography.bodyStrong(fg, size: 15),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/icons/logo_google.png',
+                        width: 20,
+                        height: 20,
+                        cacheWidth: 64,
+                        cacheHeight: 64,
+                        gaplessPlayback: true,
+                        filterQuality: FilterQuality.high,
+                        excludeFromSemantics: true,
                       ),
-                    ),
-                  ],
-                ),
+                      SizedBox(width: 12 * scale),
+                      Flexible(
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(
+                            'Masuk dengan Google',
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 16,
+                              fontWeight: FontWeight.w600,
+                              letterSpacing: 0.1,
+                              color: colors.buttonText,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
         ),
       ),
     );

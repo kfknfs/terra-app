@@ -1,12 +1,13 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/theme/terra_palette.dart';
-import '../../../../core/theme/terra_typography.dart';
 import 'terra_google_button.dart';
 import 'terra_login_footer.dart';
 
-/// Panel masuk ringkas di dasar layar tanpa kotak disclaimer berat dan tanpa
-/// chip pemasaran dekoratif.
+/// Kartu putih/biru tua yang memuat ajakan masuk dan tombol Google.
+///
+/// Struktur mengikuti desain awal v1.2.0, tanpa chip fitur dekoratif dan tanpa
+/// kotak catatan panjang agar layar masuk tetap lega di perangkat 360 dp.
 class TerraWelcomeCard extends StatelessWidget {
   const TerraWelcomeCard({
     super.key,
@@ -22,37 +23,39 @@ class TerraWelcomeCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
+    final colors = palette.login;
     final isDark = palette.brightness == Brightness.dark;
-    const cardShape = BorderRadius.vertical(top: Radius.circular(24));
+    final radius = Radius.circular(32 * scale);
+    final cardShape = BorderRadius.vertical(top: radius);
 
     return DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: cardShape,
-        boxShadow: isDark
-            ? null
-            : [
-                BoxShadow(
-                  color: palette.dashboard.cardShadow,
-                  blurRadius: 20,
-                  offset: const Offset(0, -4),
-                ),
-              ],
+        boxShadow: [
+          BoxShadow(
+            color: colors.cardShadow,
+            blurRadius: (isDark ? 24 : 30) * scale,
+            offset: Offset(0, -6 * scale),
+          ),
+        ],
       ),
       child: ClipRRect(
         borderRadius: cardShape,
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: palette.surface,
-            border: Border(top: BorderSide(color: palette.line, width: 1)),
+            color: colors.surface,
+            border: Border(
+              top: BorderSide(color: colors.surfaceBorder, width: 1),
+            ),
           ),
           child: Center(
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 430),
               child: Padding(
                 padding: EdgeInsets.fromLTRB(
-                  24 * scale,
-                  26 * scale,
-                  24 * scale,
+                  25 * scale,
+                  (isDark ? 30 : 47) * scale,
+                  25 * scale,
                   22 * scale + MediaQuery.paddingOf(context).bottom,
                 ),
                 child: Column(
@@ -60,48 +63,34 @@ class TerraWelcomeCard extends StatelessWidget {
                   children: [
                     Text(
                       'Selamat datang',
-                      style: TerraTypography.title(palette.textPrimary, size: 22),
-                    ),
-                    SizedBox(height: 6 * scale),
-                    Text(
-                      'Masuk dengan akun Google untuk memantau sensor lereng, '
-                      'riwayat status, dan alarm dini.',
-                      style: TerraTypography.body(
-                        palette.textSecondary,
-                        size: 13.5,
+                      style: TextStyle(
+                        fontSize: 28,
+                        height: 1.2,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.5,
+                        color: colors.heading,
                       ),
                     ),
-                    SizedBox(height: 20 * scale),
+                    SizedBox(height: 3 * scale),
+                    Text(
+                      'Masuk dengan akun Google untuk memantau kondisi lereng, '
+                      'melihat riwayat, dan menerima peringatan dini secara '
+                      'real-time.',
+                      style: TextStyle(
+                        fontSize: 14,
+                        height: 1.65,
+                        color: colors.body,
+                      ),
+                    ),
+                    SizedBox(height: (isDark ? 18 : 25) * scale),
                     TerraGoogleButton(
                       isLoading: isLoading,
                       onPressed: onGooglePressed,
                       scale: scale,
                     ),
-                    SizedBox(height: 14 * scale),
-                    Row(
-                      children: [
-                        Icon(
-                          Icons.lock_outline_rounded,
-                          size: 14,
-                          color: palette.textMuted,
-                        ),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            'Autentikasi Firebase · Akses khusus akun terdaftar',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TerraTypography.caption(
-                              palette.textMuted,
-                              size: 12,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    SizedBox(height: 18 * scale),
-                    Divider(height: 1, thickness: 1, color: palette.line),
-                    SizedBox(height: 14 * scale),
+                    SizedBox(height: (isDark ? 22 : 24) * scale),
+                    Divider(height: 1, thickness: 1, color: colors.divider),
+                    SizedBox(height: (isDark ? 14 : 16) * scale),
                     SizedBox(
                       width: double.infinity,
                       child: TerraLoginFooter(scale: scale),

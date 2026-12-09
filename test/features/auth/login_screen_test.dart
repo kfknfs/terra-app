@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
 import 'package:terra/features/auth/presentation/login_screen.dart';
+import 'package:terra/features/auth/presentation/widgets/terra_login_background.dart';
 import 'package:terra/features/auth/presentation/widgets/terra_login_footer.dart';
 import 'package:terra/features/auth/presentation/widgets/terra_login_status.dart';
 import 'package:terra/features/auth/presentation/widgets/terra_welcome_card.dart';
@@ -192,6 +193,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'visual awal: pegunungan dan kartu sambutan tampil tanpa chip/catatan padat di 360dp',
+    (tester) async {
+      await _pumpLogin(
+        tester,
+        storage: InMemoryThemeModeStorage(ThemeMode.dark),
+        size: const Size(360, 640),
+        bottomInset: 24,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(TerraLoginBackground), findsOneWidget);
+      expect(find.byType(TerraWelcomeCard), findsOneWidget);
+      expect(find.text('Selamat datang'), findsOneWidget);
+      expect(find.text('Masuk dengan Google'), findsOneWidget);
+
+      // Bagian yang terlalu padat sudah dipangkas dari desain awal.
+      expect(find.text('Real-time'), findsNothing);
+      expect(find.text('Notifikasi'), findsNothing);
+      expect(find.text('Multi-sensor'), findsNothing);
+      expect(find.textContaining('Autentikasi lewat Firebase'), findsNothing);
     },
   );
 }

@@ -17,8 +17,9 @@ import '../providers/ai_agent_providers.dart';
 import 'widgets/geo_mascot_avatar.dart';
 
 /// Tab Asisten AI TERRA (Geo) ber-layout konsol analis lapangan:
-/// 1 bar header Geo ringkas + ruang chat lega + starter prompts hanya di
-/// awal percakapan + pemformatan balasan terstruktur.
+/// 1 bar header Geo ringkas + ruang chat lega dengan gelembung percakapan
+/// hangat + starter prompts hanya di awal percakapan + pemformatan balasan
+/// terstruktur.
 class AiAgentScreen extends ConsumerStatefulWidget {
   const AiAgentScreen({super.key, required this.user, this.onOpenAbout});
 
@@ -189,7 +190,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                       animate: aiState.messages[i].id != 'welcome',
                       offsetY: 6,
                       duration: TerraMotion.medium,
-                      child: _ChatDispatchItem(
+                      child: _ChatBubble(
                         message: aiState.messages[i],
                         palette: palette,
                         condition: condition,
@@ -200,7 +201,11 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                   ],
                   if (aiState.isLoading) ...[
                     const SizedBox(height: 12),
-                    _LoadingDispatch(palette: palette, condition: condition),
+                    _LoadingBubble(
+                      palette: palette,
+                      condition: condition,
+                      isSensorFault: isSensorFault,
+                    ),
                   ],
                   if (showStarterPrompts) ...[
                     const SizedBox(height: 12),
@@ -623,8 +628,8 @@ class _FallbackBanner extends StatelessWidget {
   }
 }
 
-class _ChatDispatchItem extends StatelessWidget {
-  const _ChatDispatchItem({
+class _ChatBubble extends StatelessWidget {
+  const _ChatBubble({
     required this.message,
     required this.palette,
     required this.condition,
@@ -642,121 +647,98 @@ class _ChatDispatchItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final isUser = message.isUser;
     final clock = formatClock(message.timestamp, withSeconds: false);
+    final metaLabel = isUser
+        ? clock
+        : isWelcome
+        ? 'Geo · Asisten TERRA · $clock'
+        : message.source == AiReplySource.gemini
+        ? 'Geo · Gemini AI · $clock'
+        : 'Geo · Analisis Lokal · $clock';
+
+    final bubble = ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: isUser ? 290 : 282),
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(14, 11, 14, 9),
+        decoration: BoxDecoration(
+          color: isUser ? palette.ctaBackground : palette.surface,
+          borderRadius: BorderRadius.only(
+            topLeft: const Radius.circular(18),
+            topRight: const Radius.circular(18),
+            bottomLeft: Radius.circular(isUser ? 18 : 5),
+            bottomRight: Radius.circular(isUser ? 5 : 18),
+          ),
+          border: isUser ? null : Border.all(color: palette.line),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (isWelcome) ...[
+              Row(
+                children: [
+                  Icon(
+                    Icons.auto_awesome_rounded,
+                    size: 14,
+                    color: palette.accent,
+                  ),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      'Sapaan Geo',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TerraTypography.caption(
+                        palette.accent,
+                        size: 11.5,
+                      ).copyWith(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 7),
+            ],
+            if (isUser)
+              Text(
+                message.text,
+                style: TerraTypography.body(
+                  palette.ctaForeground,
+                  size: 13.5,
+                  height: 1.45,
+                ),
+              )
+            else
+              _FormattedDispatchText(text: message.text, palette: palette),
+            const SizedBox(height: 5),
+            Text(
+              metaLabel,
+              style: TerraTypography.monoLabel(
+                isUser
+                    ? palette.ctaForeground.withValues(alpha: 0.78)
+                    : palette.textMuted,
+                size: 10,
+                weight: FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
 
     if (isUser) {
-      return Align(
-        alignment: Alignment.centerRight,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(14, 10, 14, 8),
-            decoration: BoxDecoration(
-              color: palette.ctaBackground,
-              borderRadius: const BorderRadius.only(
-                topLeft: Radius.circular(14),
-                topRight: Radius.circular(14),
-                bottomLeft: Radius.circular(14),
-                bottomRight: Radius.circular(4),
-              ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  message.text,
-                  style: TerraTypography.body(
-                    palette.ctaForeground,
-                    size: 13.5,
-                    height: 1.42,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  clock,
-                  style: TerraTypography.monoLabel(
-                    palette.ctaForeground.withValues(alpha: 0.7),
-                    size: 10,
-                    weight: FontWeight.w500,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      );
+      return Align(alignment: Alignment.centerRight, child: bubble);
     }
 
-    final accent = condition.accent(palette);
-    final footerLabel = message.source == AiReplySource.localFallback
-        ? 'Analisis Lokal · $clock'
-        : clock;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.line),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(12),
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Container(width: 2.5, color: accent),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 11, 13, 9),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (isWelcome) ...[
-                        Row(
-                          children: [
-                            GeoMascotAvatar(
-                              condition: condition,
-                              isSensorFault: isSensorFault,
-                              size: 26,
-                            ),
-                            const SizedBox(width: 8),
-                            Expanded(
-                              child: Text(
-                                'Geo · Analis Lapangan',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TerraTypography.monoLabel(
-                                  palette.textSecondary,
-                                  size: 11,
-                                  weight: FontWeight.w600,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(height: 8),
-                      ],
-                      _FormattedDispatchText(
-                        text: message.text,
-                        palette: palette,
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        footerLabel,
-                        style: TerraTypography.monoLabel(
-                          palette.textMuted,
-                          size: 10,
-                          weight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GeoMascotAvatar(
+          condition: condition,
+          isSensorFault: isSensorFault,
+          size: 30,
         ),
-      ),
+        const SizedBox(width: 8),
+        Flexible(child: bubble),
+      ],
     );
   }
 }
@@ -794,41 +776,70 @@ class _FormattedDispatchText extends StatelessWidget {
   }
 }
 
-class _LoadingDispatch extends StatelessWidget {
-  const _LoadingDispatch({required this.palette, required this.condition});
+class _LoadingBubble extends StatelessWidget {
+  const _LoadingBubble({
+    required this.palette,
+    required this.condition,
+    required this.isSensorFault,
+  });
 
   final TerraPalette palette;
   final DashboardCondition condition;
+  final bool isSensorFault;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: palette.surface,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: palette.line),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            width: 14,
-            height: 14,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: condition.accent(palette),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        GeoMascotAvatar(
+          condition: condition,
+          isSensorFault: isSensorFault,
+          size: 30,
+        ),
+        const SizedBox(width: 8),
+        Flexible(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 282),
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
+              decoration: BoxDecoration(
+                color: palette.surface,
+                borderRadius: const BorderRadius.only(
+                  topLeft: Radius.circular(18),
+                  topRight: Radius.circular(18),
+                  bottomLeft: Radius.circular(5),
+                  bottomRight: Radius.circular(18),
+                ),
+                border: Border.all(color: palette.line),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: palette.accent,
+                    ),
+                  ),
+                  const SizedBox(width: 9),
+                  Flexible(
+                    child: Text(
+                      'Menganalisis data sensor...',
+                      style: TerraTypography.caption(
+                        palette.textSecondary,
+                        size: 12.5,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-          const SizedBox(width: 10),
-          Flexible(
-            child: Text(
-              'Menganalisis data sensor...',
-              style: TerraTypography.caption(palette.textSecondary, size: 12.5),
-            ),
-          ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }
