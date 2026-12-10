@@ -133,9 +133,7 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                 weight: FontWeight.w500,
               ),
             ),
-            const SizedBox(height: 14),
-            _InfoNote(palette: palette),
-            const SizedBox(height: 14),
+            const SizedBox(height: 12),
             KeyedSubtree(
               key: anchors[GeoTargetId.historyFilter],
               child: HistoryFilterBar(
@@ -144,7 +142,9 @@ class _HistoryScreenState extends ConsumerState<HistoryScreen> {
                     ref.read(historyFilterProvider.notifier).select(filter),
               ),
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 10),
+            _InfoNote(palette: palette),
+            const SizedBox(height: 12),
             ..._contentSection(
               palette: palette,
               historyAsync: historyAsync,
@@ -254,38 +254,29 @@ class _InfoNote extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = palette.brightness == Brightness.dark;
-    final fill = Color.alphaBlend(
-      palette.accent.withValues(alpha: dark ? 0.08 : 0.07),
-      palette.dashboard.card,
-    );
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: fill,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: palette.accent.withValues(alpha: 0.32)),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Icon(Icons.info_outline_rounded, size: 18, color: palette.accent),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Riwayat hanya mencatat saat status berubah, bukan setiap '
-              'pembacaan. Nilai yang tampil adalah pembacaan saat perubahan '
-              'terjadi.',
-              style: TerraTypography.body(
-                palette.textSecondary,
-                size: 12,
-                height: 1.5,
-              ),
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 1.5),
+          child: Icon(
+            Icons.info_outline_rounded,
+            size: 14,
+            color: palette.textMuted,
+          ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: Text(
+            'Riwayat hanya mencatat saat status berubah, bukan setiap pembacaan.',
+            style: TerraTypography.caption(
+              palette.textMuted,
+              size: 11.5,
+              height: 1.38,
             ),
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

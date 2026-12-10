@@ -135,14 +135,14 @@ class HistoryEntryCard extends StatelessWidget {
                             const SizedBox(width: 8),
                             Expanded(
                               child: _MetricColumn(
-                                label: 'Lembap',
+                                label: 'Kadar Air',
                                 value: formatPercent(entry.moisture),
                               ),
                             ),
                             const SizedBox(width: 8),
                             Expanded(
                               child: _MetricColumn(
-                                label: 'Getar',
+                                label: 'Getaran',
                                 value: formatGram(entry.vibrationGrams),
                               ),
                             ),

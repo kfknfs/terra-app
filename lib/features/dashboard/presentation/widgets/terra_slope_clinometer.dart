@@ -90,103 +90,116 @@ class TerraSlopeClinometer extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: palette.line),
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SizedBox(
-            height: 112,
-            width: double.infinity,
-            child: RepaintBoundary(
-              child: duration == Duration.zero
-                  ? paintStage(tiltTarget, moistureTarget)
-                  : TweenAnimationBuilder<double>(
-                      tween: Tween<double>(end: tiltTarget),
-                      duration: duration,
-                      curve: TerraMotion.curveOut,
-                      builder: (_, animTilt, _) {
-                        return TweenAnimationBuilder<double>(
-                          tween: Tween<double>(end: moistureTarget),
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(
+              flex: 11,
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 102),
+                child: RepaintBoundary(
+                  child: duration == Duration.zero
+                      ? paintStage(tiltTarget, moistureTarget)
+                      : TweenAnimationBuilder<double>(
+                          tween: Tween<double>(end: tiltTarget),
                           duration: duration,
                           curve: TerraMotion.curveOut,
-                          builder: (_, animMoisture, _) {
-                            return paintStage(animTilt, animMoisture);
+                          builder: (_, animTilt, _) {
+                            return TweenAnimationBuilder<double>(
+                              tween: Tween<double>(end: moistureTarget),
+                              duration: duration,
+                              curve: TerraMotion.curveOut,
+                              builder: (_, animMoisture, _) {
+                                return paintStage(animTilt, animMoisture);
+                              },
+                            );
                           },
-                        );
-                      },
+                        ),
+                ),
+              ),
+            ),
+            VerticalDivider(width: 1, thickness: 1, color: palette.line),
+            Expanded(
+              flex: 11,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(11, 10, 11, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'SUDUT LERENG',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TerraTypography.eyebrow(
+                            palette.textMuted,
+                            size: 10,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            angleLabel,
+                            maxLines: 1,
+                            style: TerraTypography.monoHero(
+                              isLive
+                                  ? palette.textPrimary
+                                  : palette.textSecondary,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-            ),
-          ),
-          Divider(height: 1, thickness: 1, color: palette.line),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        'SUDUT LERENG',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TerraTypography.eyebrow(
-                          palette.textMuted,
-                          size: 10,
+                    const SizedBox(height: 8),
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            thresholdNote,
+                            maxLines: 1,
+                            style: TerraTypography.monoLabel(
+                              soilZone == TerraSoilZone.basah
+                                  ? palette.warningText
+                                  : palette.textSecondary,
+                              size: 10,
+                              weight: FontWeight.w600,
+                            ),
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        angleLabel,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TerraTypography.monoHero(
-                          isLive ? palette.textPrimary : palette.textSecondary,
-                          size: 20,
+                        const SizedBox(height: 2),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            'WASPADA >= ${formatAngle(ThresholdConfig.tiltWaspada)}',
+                            maxLines: 1,
+                            style: TerraTypography.monoLabel(
+                              palette.textMuted,
+                              size: 9.5,
+                              weight: FontWeight.w500,
+                            ),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Flexible(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        thresholdNote,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: TerraTypography.monoLabel(
-                          soilZone == TerraSoilZone.basah
-                              ? palette.warningText
-                              : palette.textSecondary,
-                          size: 10.5,
-                          weight: FontWeight.w600,
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        'WASPADA >= ${formatAngle(ThresholdConfig.tiltWaspada)}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.right,
-                        style: TerraTypography.monoLabel(
-                          palette.textMuted,
-                          size: 10,
-                          weight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -244,13 +257,18 @@ class _SlopeClinometerPainter extends CustomPainter {
     final visualDeg = hasReading ? tiltDegrees.clamp(0.0, maxVisualDeg) : 0.0;
     final rad = visualDeg * math.pi / 180.0;
 
-    final pivot = Offset(18, size.height - 22);
-    final rampLen = math.min(size.width * 0.36, 102.0).clamp(72.0, 102.0);
+    final isCompact = size.width < 185;
+    final pivot = Offset(isCompact ? 12 : 18, size.height - (isCompact ? 18 : 22));
+    final rampLen = isCompact
+        ? (size.width * 0.42).clamp(48.0, 76.0)
+        : math.min(size.width * 0.36, 102.0).clamp(72.0, 102.0);
     final crest = Offset(
       pivot.dx + math.cos(rad) * rampLen,
       pivot.dy - math.sin(rad) * rampLen,
     );
-    final arcRadius = (rampLen + 4.0).clamp(76.0, 106.0);
+    final arcRadius = isCompact
+        ? (rampLen + 3.0).clamp(51.0, 79.0)
+        : (rampLen + 4.0).clamp(76.0, 106.0);
 
     // 1. Latar langit halus sesuai status tanpa gradien neon mencolok.
     if (isLive) {
@@ -371,7 +389,10 @@ class _SlopeClinometerPainter extends CustomPainter {
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round;
 
-      final crackAnchorX = crest.dx + 18.0;
+      final crackAnchorX = (crest.dx + (isCompact ? 12.0 : 18.0)).clamp(
+        crest.dx + 6.0,
+        size.width - 8.0,
+      );
       final crackAnchorY = crest.dy + 4.0;
       final crack1 = Path()
         ..moveTo(crackAnchorX, crackAnchorY)
@@ -382,9 +403,9 @@ class _SlopeClinometerPainter extends CustomPainter {
 
       final crack2Y = pivot.dy + (crest.dy - pivot.dy) * 0.80;
       final crack2 = Path()
-        ..moveTo(crest.dx - 16, crack2Y + 5)
-        ..lineTo(crest.dx - 21, crack2Y + 13)
-        ..lineTo(crest.dx - 15, crack2Y + 20);
+        ..moveTo(crest.dx - 12, crack2Y + 5)
+        ..lineTo(crest.dx - 17, crack2Y + 13)
+        ..lineTo(crest.dx - 11, crack2Y + 20);
       canvas.drawPath(crack2, crackPaint);
 
       // Panah arah geser tanah & partikel batu saat kondisi BAHAYA.
@@ -425,13 +446,15 @@ class _SlopeClinometerPainter extends CustomPainter {
     }
 
     // 3. Elemen minimal di atas puncak lereng (tiang sensor Node-01 & pohon kecil).
-    final nodeX = (crest.dx + (size.width - crest.dx) * 0.42).clamp(
-      crest.dx + 16,
-      size.width - 28,
-    );
-    _drawSensorNode(canvas, Offset(nodeX, crest.dy));
+    final nodeX = isCompact
+        ? (size.width - 17.0).clamp(crest.dx + 22.0, size.width - 12.0)
+        : (crest.dx + (size.width - crest.dx) * 0.42).clamp(
+            crest.dx + 16,
+            size.width - 28,
+          );
+    _drawSensorNode(canvas, Offset(nodeX, crest.dy), compact: isCompact);
 
-    if (size.width - nodeX > 46) {
+    if (!isCompact && size.width - nodeX > 46) {
       final treeX = (nodeX + (size.width - nodeX) * 0.55).clamp(
         nodeX + 24,
         size.width - 14,
@@ -533,6 +556,8 @@ class _SlopeClinometerPainter extends CustomPainter {
       tickColor: warningColor,
       textColor: warningTextColor,
       label: '3°',
+      yNudge: isCompact ? 3.8 : 0.0,
+      compact: isCompact,
     );
     _drawThresholdTick(
       canvas: canvas,
@@ -543,20 +568,25 @@ class _SlopeClinometerPainter extends CustomPainter {
       tickColor: dangerColor,
       textColor: dangerTextColor,
       label: '${dangerThresholdDeg.round()}°',
+      yNudge: isCompact ? -4.2 : 0.0,
+      compact: isCompact,
     );
   }
 
-  void _drawSensorNode(Canvas canvas, Offset base) {
+  void _drawSensorNode(Canvas canvas, Offset base, {bool compact = false}) {
     final mastColor = isDark ? const Color(0xFFCBD5E1) : const Color(0xFF334155);
     final boxColor = isDark ? const Color(0xFF1E293B) : const Color(0xFF1E293B);
+    final mastH = compact ? 16.0 : 20.0;
+    final boxW = compact ? 9.5 : 11.0;
+    final boxH = compact ? 7.0 : 8.0;
 
     // Tiang penyangga Node-01.
     canvas.drawLine(
       base,
-      Offset(base.dx, base.dy - 20),
+      Offset(base.dx, base.dy - mastH),
       Paint()
         ..color = mastColor
-        ..strokeWidth = 2.0
+        ..strokeWidth = compact ? 1.7 : 2.0
         ..strokeCap = StrokeCap.round,
     );
 
@@ -564,9 +594,9 @@ class _SlopeClinometerPainter extends CustomPainter {
     canvas.drawRRect(
       RRect.fromRectAndRadius(
         Rect.fromCenter(
-          center: Offset(base.dx, base.dy - 19),
-          width: 11,
-          height: 8,
+          center: Offset(base.dx, base.dy - mastH + 1),
+          width: boxW,
+          height: boxH,
         ),
         const Radius.circular(2),
       ),
@@ -574,22 +604,22 @@ class _SlopeClinometerPainter extends CustomPainter {
     );
 
     // LED status di puncak tiang + gelombang sinyal kecil saat live.
-    final tipCenter = Offset(base.dx, base.dy - 26);
+    final tipCenter = Offset(base.dx, base.dy - mastH - 6);
     canvas.drawLine(
-      Offset(base.dx, base.dy - 23),
+      Offset(base.dx, base.dy - mastH - 3),
       tipCenter,
       Paint()
         ..color = mastColor
-        ..strokeWidth = 1.3,
+        ..strokeWidth = 1.2,
     );
     canvas.drawCircle(
       tipCenter,
-      2.3,
+      compact ? 2.0 : 2.3,
       Paint()..color = isLive ? accent : mutedColor,
     );
 
     if (isLive) {
-      for (final r in const [5.5, 8.5]) {
+      for (final r in compact ? const [4.5, 7.2] : const [5.5, 8.5]) {
         canvas.drawArc(
           Rect.fromCircle(center: tipCenter, radius: r),
           -math.pi * 0.80,
@@ -598,7 +628,7 @@ class _SlopeClinometerPainter extends CustomPainter {
           Paint()
             ..color = accent.withValues(alpha: 0.72)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = 1.2
+            ..strokeWidth = 1.1
             ..strokeCap = StrokeCap.round,
         );
       }
@@ -639,22 +669,24 @@ class _SlopeClinometerPainter extends CustomPainter {
     required Color tickColor,
     required Color textColor,
     required String label,
+    double yNudge = 0.0,
+    bool compact = false,
   }) {
     final rad = deg * math.pi / 180.0;
     final inner = Offset(
-      pivot.dx + math.cos(rad) * (radius - 3.5),
-      pivot.dy - math.sin(rad) * (radius - 3.5),
+      pivot.dx + math.cos(rad) * (radius - 3.0),
+      pivot.dy - math.sin(rad) * (radius - 3.0),
     );
     final outer = Offset(
-      pivot.dx + math.cos(rad) * (radius + 4.5),
-      pivot.dy - math.sin(rad) * (radius + 4.5),
+      pivot.dx + math.cos(rad) * (radius + 3.5),
+      pivot.dy - math.sin(rad) * (radius + 3.5),
     );
     canvas.drawLine(
       inner,
       outer,
       Paint()
         ..color = tickColor
-        ..strokeWidth = 2.0
+        ..strokeWidth = 1.9
         ..strokeCap = StrokeCap.round,
     );
 
@@ -663,7 +695,7 @@ class _SlopeClinometerPainter extends CustomPainter {
         text: label,
         style: TextStyle(
           fontFamily: TerraTypography.monoFamily,
-          fontSize: 9.5,
+          fontSize: compact ? 8.8 : 9.5,
           fontWeight: FontWeight.w700,
           color: textColor,
         ),
@@ -671,13 +703,14 @@ class _SlopeClinometerPainter extends CustomPainter {
       textDirection: TextDirection.ltr,
     )..layout();
 
-    final pillW = tp.width + 8;
-    final pillH = tp.height + 3;
-    final dx = (outer.dx + 4.0)
-        .clamp(0.0, math.max(0.0, size.width - pillW))
+    final padX = compact ? 3.2 : 4.0;
+    final pillW = tp.width + padX * 2;
+    final pillH = tp.height + (compact ? 2.4 : 3.0);
+    final dx = (outer.dx + (compact ? 3.0 : 4.0))
+        .clamp(0.0, math.max(0.0, size.width - pillW - 2.0))
         .toDouble();
-    final dy = (outer.dy - pillH / 2)
-        .clamp(0.0, math.max(0.0, size.height - pillH))
+    final dy = (outer.dy - pillH / 2 + yNudge)
+        .clamp(2.0, math.max(2.0, size.height - pillH - 2.0))
         .toDouble();
 
     final pillRect = RRect.fromRectAndRadius(
@@ -695,7 +728,7 @@ class _SlopeClinometerPainter extends CustomPainter {
         ..style = PaintingStyle.stroke
         ..strokeWidth = 0.8,
     );
-    tp.paint(canvas, Offset(dx + 4, dy + 1.5));
+    tp.paint(canvas, Offset(dx + padX, dy + (compact ? 1.2 : 1.5)));
     tp.dispose();
   }
 

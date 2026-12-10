@@ -11,10 +11,10 @@ import 'dashboard_card.dart';
 
 /// Matriks telemetri tunggal berbasis garis hairline 1 px.
 ///
-/// Menyatukan 4 pembacaan utama (`Roll`, `Pitch`, `Kelembapan`, `Getaran`),
-/// zona tanah (`soilZone`), diagnostik ADXL345 (`Sudut 3D`, `Median 2 dtk`),
-/// serta udara (`DHT22`) dalam satu pelat instrumen tanpa kartu duplikat dan
-/// tanpa kotak ikon berwarna.
+/// Menyatukan 4 pembacaan utama (`Roll`, `Pitch`, `Kadar Air`, `Getaran`),
+/// baris sensor lingkungan `DHT22` (`Suhu Udara` & `Kelembapan Udara`) beserta
+/// penjelasan kondisi lingkungan, serta diagnostik ADXL345 (`Sudut 3D`,
+/// `Median 2 dtk`) dalam satu pelat instrumen yang rapi.
 class DashboardMetricGrid extends StatelessWidget {
   const DashboardMetricGrid({super.key, required this.state});
 
@@ -35,6 +35,8 @@ class DashboardMetricGrid extends StatelessWidget {
     final moistureVal = waiting ? 0.0 : (telemetry?.moisture ?? 0.0);
     final vibVal = waiting ? 0.0 : (telemetry?.vibrationGrams ?? 0.0);
     final soilZone = waiting ? null : telemetry?.soilZone;
+    final airTemp = waiting ? null : telemetry?.airTemp;
+    final airHumidity = waiting ? null : telemetry?.airHumidity;
 
     final suffix = waiting
         ? 'MENUNGGU'
@@ -105,7 +107,7 @@ class DashboardMetricGrid extends StatelessWidget {
               children: [
                 Expanded(
                   child: _InstrumentCell(
-                    label: isLive ? 'Kelembapan' : 'Kadar air tanah terakhir',
+                    label: 'Kadar Air',
                     sensorTag: SensorLabels.moisture,
                     value: waiting ? '-' : formatPercent(telemetry?.moisture),
                     valueColor: valueColor,
@@ -147,10 +149,18 @@ class DashboardMetricGrid extends StatelessWidget {
               ],
             ),
           ),
-          if (!waiting) ...[
-            Divider(height: 1, thickness: 1, color: palette.line),
-            _SecondaryTelemetryRow(telemetry: telemetry),
-          ],
+          Divider(height: 1, thickness: 1, color: palette.line),
+          _AirEnvironmentSection(
+            airTemp: airTemp,
+            airHumidity: airHumidity,
+            waiting: waiting,
+            isLive: isLive,
+            isSensorFault: telemetry?.isSensorFault ?? false,
+            valueColor: valueColor,
+            suffix: suffix,
+            tilt3d: waiting ? null : telemetry?.tilt3d,
+            tiltMed2s: waiting ? null : telemetry?.tiltMed2s,
+          ),
         ],
       ),
     );
@@ -173,7 +183,7 @@ class DashboardMetricGrid extends StatelessWidget {
 class _InstrumentCell extends StatelessWidget {
   const _InstrumentCell({
     required this.label,
-    required this.sensorTag,
+    this.sensorTag,
     required this.value,
     required this.valueColor,
     required this.progress,
@@ -183,7 +193,7 @@ class _InstrumentCell extends StatelessWidget {
   });
 
   final String label;
-  final String sensorTag;
+  final String? sensorTag;
   final String value;
   final Color valueColor;
   final double progress;
@@ -211,24 +221,29 @@ class _InstrumentCell extends StatelessWidget {
                   style: TerraTypography.caption(palette.textMuted, size: 11.5),
                 ),
               ),
-              const SizedBox(width: 4),
-              Text(
-                sensorTag,
-                maxLines: 1,
-                style: TerraTypography.monoLabel(
-                  palette.textMuted,
-                  size: 9.5,
-                  weight: FontWeight.w500,
+              if (sensorTag != null) ...[
+                const SizedBox(width: 4),
+                Text(
+                  sensorTag!,
+                  maxLines: 1,
+                  style: TerraTypography.monoLabel(
+                    palette.textMuted,
+                    size: 9.5,
+                    weight: FontWeight.w500,
+                  ),
                 ),
-              ),
+              ],
             ],
           ),
           const SizedBox(height: 8),
-          Text(
-            value,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TerraTypography.monoValue(valueColor, size: 21),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: Alignment.centerLeft,
+            child: Text(
+              value,
+              maxLines: 1,
+              style: TerraTypography.monoValue(valueColor, size: 21),
+            ),
           ),
           const SizedBox(height: 8),
           ClipRRect(
@@ -267,30 +282,80 @@ class _InstrumentCell extends StatelessWidget {
   }
 }
 
-/// Baris ringkas terintegrasi untuk diagnostik ADXL345 (`3D` / `Med 2d`) dan
-/// sensor udara `DHT22` tanpa menambah kartu baru.
-class _SecondaryTelemetryRow extends StatelessWidget {
-  const _SecondaryTelemetryRow({required this.telemetry});
+/// Baris ke-3 terintegrasi untuk sensor lingkungan DHT22 (`Suhu Udara` dan
+/// `Kelembapan Udara`) ukuran penuh, lengkap dengan penjelasan kondisi udara
+/// terhadap risiko hujan/lereng serta diagnostik ADXL345 (`Sudut 3D`/`Median 2 dtk`).
+class _AirEnvironmentSection extends StatelessWidget {
+  const _AirEnvironmentSection({
+    required this.airTemp,
+    required this.airHumidity,
+    required this.waiting,
+    required this.isLive,
+    required this.isSensorFault,
+    required this.valueColor,
+    required this.suffix,
+    required this.tilt3d,
+    required this.tiltMed2s,
+  });
 
-  final RealtimeTelemetry? telemetry;
+  final double? airTemp;
+  final double? airHumidity;
+  final bool waiting;
+  final bool isLive;
+  final bool isSensorFault;
+  final Color valueColor;
+  final String? suffix;
+  final double? tilt3d;
+  final double? tiltMed2s;
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    final hasTiltDiag =
-        telemetry?.tilt3d != null || telemetry?.tiltMed2s != null;
+    final colors = palette.dashboard;
+    final hasAirReading = !waiting && (airTemp != null || airHumidity != null);
+    final highHumidity = airHumidity != null && airHumidity! >= 80.0;
+    final tempProgress = airTemp == null
+        ? 0.0
+        : ((airTemp! - 15.0) / 30.0).clamp(0.0, 1.0);
+    final humProgress = airHumidity == null
+        ? 0.0
+        : (airHumidity! / 100.0).clamp(0.0, 1.0);
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    final (String badgeText, Color badgeFg, Color badgeBg) = _airStatusBadge(
+      palette: palette,
+      hasAirReading: hasAirReading,
+      isLive: isLive,
+      airHumidity: airHumidity,
+      airTemp: airTemp,
+    );
+
+    final tempMeta = waiting
+        ? 'MENUNGGU'
+        : (!isLive
+              ? 'TERAKHIR'
+              : (airTemp == null ? 'BELUM TERBACA' : _tempLabel(airTemp!)));
+    final humMeta = waiting
+        ? 'MENUNGGU'
+        : (!isLive
+              ? 'TERAKHIR'
+              : (airHumidity == null
+                    ? 'BELUM TERBACA'
+                    : _humidityLabel(airHumidity!)));
+
+    final hasTiltDiag = tilt3d != null || tiltMed2s != null;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
+          color: palette.surfaceAlt,
+          child: Row(
             children: [
               Icon(
                 Icons.thermostat_outlined,
                 size: 15,
-                color: palette.textMuted,
+                color: palette.textSecondary,
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -298,55 +363,200 @@ class _SecondaryTelemetryRow extends StatelessWidget {
                   'Udara ${SensorLabels.air}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: TerraTypography.caption(palette.textMuted, size: 11.5),
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 12,
+                  ),
                 ),
               ),
               const SizedBox(width: 8),
-              Flexible(
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(5),
+                ),
                 child: Text(
-                  '${formatTemperature(telemetry?.airTemp)} · '
-                  '${formatRelativeHumidity(telemetry?.airHumidity)}',
+                  badgeText,
                   maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.right,
-                  style: TerraTypography.monoBody(
-                    palette.textPrimary,
-                    size: 12,
-                    weight: FontWeight.w600,
+                  style: TerraTypography.monoLabel(
+                    badgeFg,
+                    size: 10,
+                    weight: FontWeight.w700,
                   ),
                 ),
               ),
             ],
           ),
-          if (hasTiltDiag) ...[
-            const SizedBox(height: 6),
-            Wrap(
-              spacing: 12,
-              runSpacing: 4,
-              children: [
-                if (telemetry?.tilt3d != null)
-                  Text(
-                    'Sudut 3D: ${formatAngle(telemetry!.tilt3d)}',
-                    style: TerraTypography.monoLabel(
-                      palette.textSecondary,
-                      size: 10.5,
-                      weight: FontWeight.w500,
-                    ),
-                  ),
-                if (telemetry?.tiltMed2s != null)
-                  Text(
-                    'Median 2 dtk: ${formatAngle(telemetry!.tiltMed2s)}',
-                    style: TerraTypography.monoLabel(
-                      palette.textSecondary,
-                      size: 10.5,
-                      weight: FontWeight.w500,
-                    ),
-                  ),
+        ),
+        Divider(height: 1, thickness: 1, color: palette.line),
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _InstrumentCell(
+                  label: 'Suhu Udara',
+                  value: waiting ? '-' : formatTemperature(airTemp),
+                  valueColor: valueColor,
+                  progress: tempProgress,
+                  barColor: !isLive || airTemp == null
+                      ? palette.textMuted
+                      : (airTemp! >= 33.0 ? palette.warning : colors.airAccent),
+                  meta: tempMeta,
+                  metaColor: isLive && airTemp != null && airTemp! >= 33.0
+                      ? palette.warningText
+                      : palette.textMuted,
+                ),
+              ),
+              VerticalDivider(width: 1, thickness: 1, color: palette.line),
+              Expanded(
+                child: _InstrumentCell(
+                  label: 'Kelembapan Udara',
+                  value: waiting ? '-' : formatRelativeHumidity(airHumidity),
+                  valueColor: valueColor,
+                  progress: humProgress,
+                  barColor: !isLive || airHumidity == null
+                      ? palette.textMuted
+                      : (highHumidity ? palette.warning : colors.chartMoisture),
+                  meta: humMeta,
+                  metaColor: isLive && highHumidity
+                      ? palette.warningText
+                      : palette.textMuted,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Divider(height: 1, thickness: 1, color: palette.line),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(14, 9, 14, 11),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                _airExplanation(
+                  waiting: waiting,
+                  isSensorFault: isSensorFault,
+                  airTemp: airTemp,
+                  airHumidity: airHumidity,
+                ),
+                style: TerraTypography.caption(
+                  palette.textSecondary,
+                  size: 11.5,
+                  height: 1.4,
+                ),
+              ),
+              if (hasTiltDiag) ...[
+                const SizedBox(height: 7),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: [
+                    if (tilt3d != null)
+                      Text(
+                        'Sudut 3D: ${formatAngle(tilt3d)}',
+                        style: TerraTypography.monoLabel(
+                          palette.textMuted,
+                          size: 10.5,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                    if (tiltMed2s != null)
+                      Text(
+                        'Median 2 dtk: ${formatAngle(tiltMed2s)}',
+                        style: TerraTypography.monoLabel(
+                          palette.textMuted,
+                          size: 10.5,
+                          weight: FontWeight.w500,
+                        ),
+                      ),
+                  ],
+                ),
               ],
-            ),
-          ],
-        ],
-      ),
+            ],
+          ),
+        ),
+      ],
     );
+  }
+
+  (String, Color, Color) _airStatusBadge({
+    required TerraPalette palette,
+    required bool hasAirReading,
+    required bool isLive,
+    required double? airHumidity,
+    required double? airTemp,
+  }) {
+    final colors = palette.dashboard;
+    if (!hasAirReading) {
+      return ('Menunggu', palette.textMuted, palette.surface);
+    }
+    if (!isLive) {
+      return ('Data Terakhir', palette.textSecondary, palette.surface);
+    }
+    if (airHumidity != null && airHumidity >= 80.0) {
+      return ('Lembap Tinggi', palette.warningText, colors.warningSoft);
+    }
+    if (airTemp != null && airTemp >= 33.0) {
+      return ('Cukup Panas', palette.warningText, colors.warningSoft);
+    }
+    return ('Normal', palette.safeText, colors.safeSoft);
+  }
+
+  String _tempLabel(double temp) {
+    if (temp < 22.0) {
+      return 'Sejuk';
+    }
+    if (temp <= 31.0) {
+      return 'Normal';
+    }
+    if (temp <= 34.0) {
+      return 'Hangat';
+    }
+    return 'Panas';
+  }
+
+  String _humidityLabel(double rh) {
+    if (rh < 45.0) {
+      return 'Kering';
+    }
+    if (rh < 70.0) {
+      return 'Nyaman';
+    }
+    if (rh < 80.0) {
+      return 'Cukup Lembap';
+    }
+    return 'Sangat Lembap';
+  }
+
+  String _airExplanation({
+    required bool waiting,
+    required bool isSensorFault,
+    required double? airTemp,
+    required double? airHumidity,
+  }) {
+    if (waiting || (airTemp == null && airHumidity == null)) {
+      if (isSensorFault) {
+        return 'Sensor lingkungan DHT22 menunggu pembacaan stabil untuk '
+            'memantau suhu dan kelembapan udara di sekitar lereng.';
+      }
+      return 'Sensor DHT22 memantau suhu dan kelembapan udara sekitar lereng '
+          'untuk membantu mendeteksi tanda hujan.';
+    }
+    if (airHumidity != null && airHumidity >= 80.0) {
+      return 'Udara sangat lembap, menandakan potensi hujan atau kabut tinggi '
+          'yang dapat meningkatkan kadar air tanah lereng.';
+    }
+    if (airHumidity != null && airHumidity >= 70.0) {
+      return 'Kelembapan udara cukup tinggi; tetap pantau perubahan hujan dan '
+          'kadar air tanah di area lereng.';
+    }
+    if (airTemp != null && airTemp >= 33.0) {
+      return 'Suhu udara hangat dan cenderung kering; kondisi lingkungan '
+          'sekitar lereng tidak menunjukkan tanda hujan.';
+    }
+    return 'Suhu dan kelembapan udara terpantau normal tanpa indikasi hujan '
+        'tinggi di sekitar lereng.';
   }
 }

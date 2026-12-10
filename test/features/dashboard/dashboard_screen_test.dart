@@ -217,11 +217,11 @@ void main() {
             if (scenario.isWaiting) {
               expect(
                 find.descendant(of: grid, matching: find.text('-')),
-                findsNWidgets(4),
+                findsNWidgets(6),
               );
               expect(
                 find.descendant(of: grid, matching: find.text('MENUNGGU')),
-                findsNWidgets(4),
+                findsNWidgets(6),
               );
               expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
             } else {
@@ -358,12 +358,17 @@ void main() {
     expect(find.text('Median 2 dtk: 17,9°'), findsOneWidget);
     expect(find.text('Zona: Basah'), findsOneWidget);
     expect(find.text('Udara DHT22'), findsOneWidget);
-    expect(find.text('27,8°C · 86% RH'), findsOneWidget);
+    expect(find.text('Suhu Udara'), findsOneWidget);
+    expect(find.text('Kelembapan Udara'), findsOneWidget);
+    expect(find.text('27,8°C'), findsOneWidget);
+    expect(find.text('86% RH'), findsOneWidget);
+    expect(find.text('Lembap Tinggi'), findsOneWidget);
+    expect(find.textContaining('potensi hujan'), findsOneWidget);
     expect(find.textContaining('MPU-6050'), findsNothing);
     expect(find.textContaining('rata-rata'), findsNothing);
   });
 
-  testWidgets('data usang memakai label Kadar air tanah terakhir', (
+  testWidgets('data usang memakai banner pembacaan terakhir dan label Kadar Air rapi', (
     tester,
   ) async {
     _setSize(tester, const Size(360, 760));
@@ -380,7 +385,12 @@ void main() {
     );
     await _pumpDashboard(tester);
 
-    expect(await _scrollUntilText(tester, 'Kadar air tanah terakhir'), isTrue);
+    expect(
+      await _scrollUntilText(tester, 'Pembacaan terakhir (bukan data live)'),
+      isTrue,
+    );
+    expect(find.text('Kadar Air'), findsOneWidget);
+    expect(find.text('Kadar air tanah terakhir'), findsNothing);
   });
 
   testWidgets('koneksi terputus tanpa data tersimpan tidak menampilkan (-)', (
@@ -424,10 +434,17 @@ void main() {
       ),
       findsOneWidget,
     );
+    expect(
+      find.descendant(
+        of: connCard,
+        matching: find.text('DHT22 (suhu & udara)'),
+      ),
+      findsOneWidget,
+    );
     expect(find.textContaining('MPU-6050'), findsNothing);
   });
 
-  testWidgets('sensor FAULT tetap aman dan tidak menampilkan AMAN di Hero', (
+  testWidgets('sensor FAULT tetap aman, tidak menampilkan AMAN, dan Status Koneksi menandai Gangguan', (
     tester,
   ) async {
     _setSize(tester, const Size(360, 640));
@@ -454,6 +471,14 @@ void main() {
     expect(
       find.descendant(of: find.byType(DashboardHero), matching: find.text('AMAN')),
       findsNothing,
+    );
+    expect(await _scrollUntilText(tester, 'Status Koneksi'), isTrue);
+    expect(
+      find.descendant(
+        of: find.byType(DashboardConnectionCard),
+        matching: find.text('Gangguan'),
+      ),
+      findsAtLeastNWidgets(2),
     );
   });
 }

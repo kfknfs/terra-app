@@ -65,7 +65,7 @@ class DashboardScreen extends ConsumerWidget {
             ),
             if (state.condition.isWaiting) ...[
               const SizedBox(height: 12),
-              const DashboardConnectionCard(),
+              DashboardConnectionCard(telemetry: state.telemetry),
             ],
             const SizedBox(height: 12),
             KeyedSubtree(

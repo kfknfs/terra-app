@@ -49,6 +49,7 @@ class DashboardSectionHeader extends StatelessWidget {
     required this.title,
     this.badge,
     this.color,
+    this.badgeColor,
     this.leadingIcon,
   });
 
@@ -56,6 +57,7 @@ class DashboardSectionHeader extends StatelessWidget {
   final String title;
   final String? badge;
   final Color? color;
+  final Color? badgeColor;
   final Widget? leadingIcon;
 
   @override
@@ -82,9 +84,9 @@ class DashboardSectionHeader extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: TerraTypography.monoLabel(
-              palette.textMuted,
+              badgeColor ?? palette.textMuted,
               size: 11,
-              weight: FontWeight.w500,
+              weight: badgeColor != null ? FontWeight.w700 : FontWeight.w500,
             ),
           ),
         ],
