@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.7.0';
-  static const int buildNumber = 9;
+  static const String versionName = '1.7.1';
+  static const int buildNumber = 10;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,16 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.7.1',
+    buildNumber: 10,
+    dateLabel: '11 Des 2026',
+    title: 'Toggle Peta Lokasi di Beranda & Sinkronisasi OTA Build 10',
+    changes: [
+      'Menambahkan toggle Tampil/Sembunyi untuk kartu Peta Lokasi di Beranda pada tab Tentang -> Pengaturan dengan penyimpanan persisten.',
+      'Kenaikan buildNumber ke 10 agar perangkat di v1.7.0 (Build 9) dan versi sebelumnya menerima pembaruan OTA otomatis.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.7.0',
     buildNumber: 9,
