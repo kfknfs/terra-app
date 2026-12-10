@@ -1351,6 +1351,17 @@ class _ChatBubble extends StatelessWidget {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
+                  if (message.actions.length >= 2 &&
+                      !message.actions.any((a) => a.isTour))
+                    _GeoActionChip(
+                      action: GeoAction.customTour(message.actions),
+                      palette: palette,
+                      onTap: onActionSelected == null
+                          ? null
+                          : () => onActionSelected!(
+                              GeoAction.customTour(message.actions),
+                            ),
+                    ),
                   for (final action in message.actions)
                     _GeoActionChip(
                       action: action,

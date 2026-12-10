@@ -262,9 +262,10 @@ class _MainShellState extends ConsumerState<MainShell>
   }
 
   void _onGeoAction(GeoAction action) {
-    ref
-        .read(geoCompanionControllerProvider.notifier)
-        .startGuide(action.isTour ? terraQuickTourSteps : [action]);
+    final steps = action.customSteps.isNotEmpty
+        ? action.customSteps
+        : (action.isTour ? terraQuickTourSteps : <GeoAction>[action]);
+    ref.read(geoCompanionControllerProvider.notifier).startGuide(steps);
   }
 
   @override

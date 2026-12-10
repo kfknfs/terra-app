@@ -21,7 +21,7 @@ abstract final class AppConfig {
   /// Model Gemini opsional dari `--dart-define=GEMINI_MODEL=...`.
   static const String geminiModel = String.fromEnvironment(
     'GEMINI_MODEL',
-    defaultValue: 'gemini-2.5-flash',
+    defaultValue: 'gemini-3.5-flash-lite',
   );
 
   /// Benar apabila kunci Gemini disuntikkan saat proses build.

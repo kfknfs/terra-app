@@ -23,40 +23,50 @@ abstract final class TerraLocalAdvisor {
     r'\btur\b|panduan fitur|keliling aplikasi|kenalan fitur',
   );
   static final RegExp _guideVerb = RegExp(
-    r'di ?mana|tunjuk|arahkan|letak|perlihatkan|ajari|ajarin|'
+    r'di ?mana|tunjuk|arah|letak|perlihat|ajar|anotasi|coret|cek|periksa|ngecek|'
     r'(bagaimana|gimana) cara|cara (mengekspor|ekspor|ganti|mengganti|'
-    r'mengaktifkan|aktifkan|menyalakan|mematikan|tes|menguji|membaca)',
+    r'mengaktifkan|aktifkan|menyalakan|mematikan|tes|menguji|membaca|cek|memeriksa)',
   );
 
   static const List<(List<String>, GeoTargetId)> _guideKeywords = [
     (['klinometer', 'penampang', 'retakan'], GeoTargetId.dashboardClinometer),
-    (['grafik', 'seismograf', 'tren'], GeoTargetId.dashboardTrendChart),
-    (['ekspor', 'csv', 'unduh riwayat'], GeoTargetId.historyExportCsv),
-    (['filter'], GeoTargetId.historyFilter),
-    (['tema', 'mode gelap', 'mode terang'], GeoTargetId.aboutThemeToggle),
     (
-      ['overlay', 'izin', 'pop-up', 'popup', 'latar', 'tes alarm'],
+      ['data sensor', 'matriks', 'angka sensor', 'dht', 'roll', 'pitch', 'getaran'],
+      GeoTargetId.dashboardMetrics,
+    ),
+    (['grafik', 'seismograf', 'tren'], GeoTargetId.dashboardTrendChart),
+    (['filter', 'saring riwayat'], GeoTargetId.historyFilter),
+    (['ekspor', 'csv', 'unduh riwayat'], GeoTargetId.historyExportCsv),
+    (['tema', 'mode gelap', 'mode terang'], GeoTargetId.aboutThemeToggle),
+    (['update', 'pembaruan', 'versi baru', 'ota'], GeoTargetId.aboutAppUpdate),
+    (
+      ['overlay', 'izin', 'pop-up', 'popup', 'latar', 'tes alarm', 'miui', 'baterai'],
       GeoTargetId.aboutBackgroundMonitor,
     ),
-    (['suara'], GeoTargetId.aboutWarningSound),
+    (['suara', 'sirene', 'senyap'], GeoTargetId.aboutWarningSound),
+    (['kalibrasi', 'ambang', 'k-means', 'kmeans', 'adc'], GeoTargetId.aboutCalibrationInfo),
     (['tim ', 'anggota', 'pengembang'], GeoTargetId.aboutTeamInfo),
-    (['data sensor', 'matriks', 'angka sensor'], GeoTargetId.dashboardMetrics),
   ];
 
   static bool _isTourRequest(String lower) => _tourPattern.hasMatch(lower);
 
-  static GeoTargetId? _guideTarget(String lower) {
-    if (!_guideVerb.hasMatch(lower)) {
-      return null;
+  /// Mengambil daftar aksi anotasi Geo (maks 4 langkah) dari permintaan chat.
+  static List<GeoAction> inferGuideActions(String question) {
+    final lower = question.trim().toLowerCase();
+    if (lower.isEmpty || !_guideVerb.hasMatch(lower)) {
+      return const [];
     }
+    final seen = <GeoTargetId>{};
+    final actions = <GeoAction>[];
     for (final (words, target) in _guideKeywords) {
-      for (final word in words) {
-        if (lower.contains(word)) {
-          return target;
+      if (words.any(lower.contains) && seen.add(target)) {
+        actions.add(GeoAction.forTarget(target));
+        if (actions.length >= 4) {
+          break;
         }
       }
     }
-    return null;
+    return List<GeoAction>.unmodifiable(actions);
   }
 
   /// Pertanyaan perkiraan atau cuaca butuh data prakiraan hujan.
@@ -104,13 +114,25 @@ abstract final class TerraLocalAdvisor {
       );
     }
 
-    final target = _guideTarget(lower);
-    if (target != null) {
-      final action = GeoAction.forTarget(target);
+    final actions = inferGuideActions(trimmed);
+    if (actions.isNotEmpty) {
+      if (actions.length == 1) {
+        final action = actions.first;
+        return TerraLocalReply(
+          text: '${action.calloutTitle}: ${action.calloutBody}\n\nKetuk tombol '
+              'di bawah, aku tunjukkan posisinya di layar.',
+          actions: actions,
+        );
+      }
+      final summary = actions
+          .asMap()
+          .entries
+          .map((e) => '${e.key + 1}. **${e.value.calloutTitle}**: ${e.value.calloutBody}')
+          .join('\n');
       return TerraLocalReply(
-        text: '${action.calloutTitle}: ${action.calloutBody}\n\nKetuk tombol '
-            'di bawah, aku tunjukkan posisinya di layar.',
-        actions: [action],
+        text: '$summary\n\nKetuk tombol di bawah agar Geo mengarahkanmu '
+            'berurutan langsung di layar.',
+        actions: actions,
       );
     }
 

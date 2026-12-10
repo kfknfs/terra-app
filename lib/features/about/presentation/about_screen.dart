@@ -146,6 +146,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                   themeMode: themeMode,
                   updateState: updateState,
                   themeAnchorKey: anchors[GeoTargetId.aboutThemeToggle],
+                  appUpdateAnchorKey: anchors[GeoTargetId.aboutAppUpdate],
                 ),
                 1 => _AlertsTabBody(
                   key: const ValueKey<int>(1),
@@ -156,6 +157,8 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
                 ),
                 _ => _InfoTabBody(
                   key: const ValueKey<int>(2),
+                  calibrationAnchorKey:
+                      anchors[GeoTargetId.aboutCalibrationInfo],
                   teamAnchorKey: anchors[GeoTargetId.aboutTeamInfo],
                   onOpenCalibration: () => _openSheet(
                     context,
@@ -557,11 +560,13 @@ class _SettingsTabBody extends StatelessWidget {
     required this.themeMode,
     required this.updateState,
     required this.themeAnchorKey,
+    required this.appUpdateAnchorKey,
   });
 
   final ThemeMode themeMode;
   final AppUpdateState updateState;
   final GlobalKey? themeAnchorKey;
+  final GlobalKey? appUpdateAnchorKey;
 
   @override
   Widget build(BuildContext context) {
@@ -574,7 +579,10 @@ class _SettingsTabBody extends StatelessWidget {
               key: themeAnchorKey,
               child: _AppearanceRow(themeMode: themeMode),
             ),
-            _AppUpdateSection(state: updateState),
+            KeyedSubtree(
+              key: appUpdateAnchorKey,
+              child: _AppUpdateSection(state: updateState),
+            ),
           ],
         ),
       ],
@@ -630,6 +638,7 @@ class _AlertsTabBody extends StatelessWidget {
 class _InfoTabBody extends StatelessWidget {
   const _InfoTabBody({
     super.key,
+    required this.calibrationAnchorKey,
     required this.teamAnchorKey,
     required this.onOpenCalibration,
     required this.onOpenChangelog,
@@ -637,6 +646,7 @@ class _InfoTabBody extends StatelessWidget {
     required this.onOpenTeam,
   });
 
+  final GlobalKey? calibrationAnchorKey;
   final GlobalKey? teamAnchorKey;
   final VoidCallback onOpenCalibration;
   final VoidCallback onOpenChangelog;
@@ -654,6 +664,7 @@ class _InfoTabBody extends StatelessWidget {
         _GroupedPlate(
           children: [
             _DossierRow(
+              key: calibrationAnchorKey,
               icon: Icons.tune_rounded,
               title: 'Ambang Kalibrasi ML ESP32',
               subtitle:

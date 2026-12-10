@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.7.2';
-  static const int buildNumber = 11;
+  static const String versionName = '1.7.3';
+  static const int buildNumber = 12;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,16 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.7.3',
+    buildNumber: 12,
+    dateLabel: '11 Des 2026',
+    title: 'Asisten AI Geo Gemini 3.5 Flash-Lite & Anotasi Multi-Langkah',
+    changes: [
+      'Aktivasi Gemini 3.5 Flash-Lite pada Asisten AI Geo untuk analisis sensor real-time, kebencanaan, dan tanya-jawab IoT yang lebih luas.',
+      'Perluasan filter topik Geo dan dukungan anotasi coretan layar multi-langkah berurutan sesuai permintaan chat.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.7.2',
     buildNumber: 11,

@@ -169,7 +169,7 @@ void main() {
       context: context,
       recentMessages: const [],
     );
-    expect(capturedUri.toString(), contains('gemini-2.5-flash:generateContent'));
+    expect(capturedUri.toString(), contains('gemini-3.5-flash-lite:generateContent'));
     expect(capturedUri.toString(), isNot(contains('test-key-123')));
     expect(capturedHeaders?['x-goog-api-key'], 'test-key-123');
     expect(capturedBody?['system_instruction'], isNotNull);
@@ -189,6 +189,12 @@ void main() {
     expect(fallbackReply.source, AiReplySource.localFallback);
     expect(fallbackReply.fallbackNotice, isNotNull);
     expect(fallbackReply.text, contains('WASPADA'));
+
+    final guideReply = TerraLocalAdvisor.respondRich(
+      question: 'Arahin cara ngecek suara alarm dan tes pop-up darurat',
+      context: context,
+    );
+    expect(guideReply.actions.length, greaterThanOrEqualTo(2));
   });
 
   test('GeoMascotAvatar memetakan 4 ekspresi aset sesuai kondisi dan fault', () {

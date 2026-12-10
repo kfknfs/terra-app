@@ -13,8 +13,10 @@ enum GeoTargetId {
   historyFilter(1, 'history_filter'),
   historyExportCsv(1, 'history_export_csv'),
   aboutThemeToggle(2, 'about_theme_toggle', subTabIndex: 0),
+  aboutAppUpdate(2, 'about_app_update', subTabIndex: 0),
   aboutBackgroundMonitor(2, 'about_background_monitor', subTabIndex: 1),
   aboutWarningSound(2, 'about_warning_sound', subTabIndex: 1),
+  aboutCalibrationInfo(2, 'about_calibration_info', subTabIndex: 2),
   aboutTeamInfo(2, 'about_team_info', subTabIndex: 2);
 
   const GeoTargetId(this.tabIndex, this.wireName, {this.subTabIndex});
@@ -45,6 +47,7 @@ class GeoAction {
     required this.calloutBody,
     this.markShape = GeoMarkShape.box,
     this.isTour = false,
+    this.customSteps = const [],
   });
 
   final GeoTargetId target;
@@ -53,6 +56,7 @@ class GeoAction {
   final String calloutBody;
   final GeoMarkShape markShape;
   final bool isTour;
+  final List<GeoAction> customSteps;
 
   GeoAction asTourStep() => GeoAction(
     target: target,
@@ -61,7 +65,22 @@ class GeoAction {
     calloutBody: calloutBody,
     markShape: markShape,
     isTour: true,
+    customSteps: customSteps,
   );
+
+  /// Tur bertahap dinamis dari beberapa aksi yang dikirim Geo dalam 1 balasan.
+  factory GeoAction.customTour(List<GeoAction> steps) {
+    final first = steps.first;
+    return GeoAction(
+      target: first.target,
+      label: 'Arahkan ${steps.length} langkah',
+      calloutTitle: first.calloutTitle,
+      calloutBody: first.calloutBody,
+      markShape: first.markShape,
+      isTour: true,
+      customSteps: List<GeoAction>.unmodifiable(steps),
+    );
+  }
 
   /// Tombol pembuka tur 4 langkah. Dipetakan ke [terraQuickTourSteps].
   static const GeoAction tourStart = GeoAction(
@@ -129,6 +148,15 @@ class GeoAction {
           'Ganti antara tema gelap, terang, atau ikut pengaturan HP.',
       markShape: GeoMarkShape.box,
     ),
+    GeoTargetId.aboutAppUpdate: GeoAction(
+      target: GeoTargetId.aboutAppUpdate,
+      label: 'Tunjukkan cek pembaruan',
+      calloutTitle: 'Pembaruan Aplikasi OTA',
+      calloutBody:
+          'Ketuk Periksa Pembaruan di sini untuk mengecek dan memasang versi '
+          'terbaru TERRA.',
+      markShape: GeoMarkShape.box,
+    ),
     GeoTargetId.aboutBackgroundMonitor: GeoAction(
       target: GeoTargetId.aboutBackgroundMonitor,
       label: 'Tunjukkan izin alarm',
@@ -146,6 +174,15 @@ class GeoAction {
           'Matikan atau nyalakan suara di dalam aplikasi. Getaran tetap '
           'jalan dan notifikasi tetap dikirim.',
       markShape: GeoMarkShape.underline,
+    ),
+    GeoTargetId.aboutCalibrationInfo: GeoAction(
+      target: GeoTargetId.aboutCalibrationInfo,
+      label: 'Tunjukkan ambang ML',
+      calloutTitle: 'Ambang Kalibrasi ML',
+      calloutBody:
+          'Buka baris ini untuk melihat ambang kemiringan, zona K-Means tanah, '
+          'dan hysteresis ESP32.',
+      markShape: GeoMarkShape.box,
     ),
     GeoTargetId.aboutTeamInfo: GeoAction(
       target: GeoTargetId.aboutTeamInfo,

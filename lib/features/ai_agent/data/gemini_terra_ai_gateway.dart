@@ -35,7 +35,7 @@ typedef AiAuthTokenProvider = Future<String?> Function();
 class GeminiTerraAiGateway implements TerraAiGateway {
   GeminiTerraAiGateway({
     required String apiKey,
-    this.model = 'gemini-2.5-flash',
+    this.model = 'gemini-3.5-flash-lite',
     this.timeout = const Duration(seconds: 15),
     this.postOverride,
     String proxyUrl = '',
@@ -98,10 +98,13 @@ class GeminiTerraAiGateway implements TerraAiGateway {
         final extracted = _extractReplyText(response.body);
         if (extracted != null && extracted.isNotEmpty) {
           final parsed = parseGeoActionTags(extracted);
+          final actions = parsed.actions.isNotEmpty
+              ? parsed.actions
+              : TerraLocalAdvisor.inferGuideActions(trimmed);
           return TerraAiReply(
             text: parsed.text,
             source: AiReplySource.gemini,
-            actions: parsed.actions,
+            actions: actions,
           );
         }
       }
@@ -181,7 +184,7 @@ class GeminiTerraAiGateway implements TerraAiGateway {
       'contents': contents,
       'generationConfig': <String, Object?>{
         'temperature': 0.35,
-        'maxOutputTokens': 650,
+        'maxOutputTokens': 950,
       },
     };
   }
