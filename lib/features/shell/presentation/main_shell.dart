@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
@@ -12,8 +13,10 @@ import '../../ai_agent/domain/geo_actions.dart';
 import '../../ai_agent/presentation/ai_agent_screen.dart';
 import '../../ai_agent/presentation/widgets/geo_annotation_overlay.dart';
 import '../../ai_agent/presentation/widgets/geo_living_mascot.dart';
+import '../../ai_agent/presentation/widgets/geo_mascot_avatar.dart';
 import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
+import '../../dashboard/domain/dashboard_condition.dart';
 import '../../dashboard/domain/terra_status.dart';
 import '../../dashboard/presentation/dashboard_screen.dart';
 import '../../history/presentation/history_screen.dart';
@@ -46,6 +49,7 @@ class _MainShellState extends ConsumerState<MainShell>
     with WidgetsBindingObserver {
   int _index = 0;
   final Set<int> _visitedTabs = <int>{0};
+  final GlobalKey _dockLayerKey = GlobalKey();
   bool _alarmDialogOpen = false;
   bool _updateDialogOpen = false;
   bool _setupSheetOpen = false;
@@ -106,7 +110,33 @@ class _MainShellState extends ConsumerState<MainShell>
             .read(appUpdateControllerProvider.notifier)
             .checkForUpdate(silent: true),
       );
+      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        unawaited(_precacheGeoAssets());
+      }
     });
+  }
+
+  Future<void> _precacheGeoAssets() async {
+    if (!mounted) {
+      return;
+    }
+    const conditions = [
+      DashboardCondition.menungguData,
+      DashboardCondition.aman,
+      DashboardCondition.waspada,
+      DashboardCondition.bahaya,
+    ];
+    for (final c in conditions) {
+      if (!mounted) {
+        return;
+      }
+      final path = GeoMascotAvatar.animatedAssetFor(c);
+      try {
+        await precacheImage(AssetImage(path), context);
+      } on Object {
+        // Fallback aman bila aset belum tersedia saat pratinjau.
+      }
+    }
   }
 
   @override
@@ -210,10 +240,21 @@ class _MainShellState extends ConsumerState<MainShell>
     if (!mounted || ref.read(activeAlarmAlertProvider) != null) {
       return;
     }
+    Offset? originCenter;
+    final box = _dockLayerKey.currentContext?.findRenderObject();
+    if (box is RenderBox && box.hasSize) {
+      final center = geoDockCenter(
+        box.size,
+        ref.read(geoCompanionControllerProvider).placement,
+        topInset: MediaQuery.paddingOf(context).top,
+      );
+      originCenter = box.localToGlobal(center);
+    }
     unawaited(
       showGeoChatSheet(
         context,
         user: widget.user,
+        originCenter: originCenter,
         onActionSelected: _onGeoAction,
       ),
     );
@@ -340,6 +381,7 @@ class _MainShellState extends ConsumerState<MainShell>
                 ],
               ),
               Positioned.fill(
+                key: _dockLayerKey,
                 child: GeoFloatingDock(
                   hidden: alarmActive ||
                       geoGuideActive ||

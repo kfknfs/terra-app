@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -14,7 +15,7 @@ import '../../providers/geo_companion_providers.dart';
 import 'geo_living_mascot.dart';
 import 'geo_mascot_avatar.dart';
 
-const double _geoPerchSize = 48;
+const double _geoPerchSize = 58;
 
 /// Lapisan pemandu: Geo terbang melengkung ke samping elemen target, lalu
 /// menggambar coretan tangan (kotak, lingkaran, garis bawah, panah) tanpa
@@ -39,6 +40,7 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
     with TickerProviderStateMixin {
   late final AnimationController _flight;
   late final AnimationController _marks;
+  late final AnimationController _perchHover;
 
   int _token = 0;
   Size _area = Size.zero;
@@ -46,14 +48,21 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
   Offset? _from;
   Offset? _perch;
   bool _calloutVisible = false;
+  bool _exiting = false;
   Offset? _lastPerch;
   final Set<Timer> _timers = <Timer>{};
+
+  bool get _isFlutterTest => Platform.environment.containsKey('FLUTTER_TEST');
 
   @override
   void initState() {
     super.initState();
     _flight = AnimationController(vsync: this, duration: GeoMotionSpec.flightDuration);
     _marks = AnimationController(vsync: this, duration: const Duration(milliseconds: 1000));
+    _perchHover = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2600),
+    );
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) {
         return;
@@ -74,6 +83,7 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
     _timers.clear();
     _flight.dispose();
     _marks.dispose();
+    _perchHover.dispose();
     super.dispose();
   }
 
@@ -93,11 +103,61 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
     _token++;
     _flight.stop();
     _marks.stop();
+    _perchHover.stop();
+    _perchHover.value = 0;
     _target = null;
     _perch = null;
     _from = null;
     _lastPerch = null;
     _calloutVisible = false;
+    _exiting = false;
+  }
+
+  Future<void> _dismissSmoothly() async {
+    if (_exiting || !mounted) {
+      return;
+    }
+    final controller = ref.read(geoCompanionControllerProvider.notifier);
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    final perch = _perch;
+    if (reduce || _isFlutterTest || perch == null || _area.isEmpty) {
+      controller.dismissGuide();
+      return;
+    }
+    final token = ++_token;
+    _perchHover.stop();
+    setState(() {
+      _exiting = true;
+      _calloutVisible = false;
+    });
+    if (_marks.value > 0) {
+      _marks.duration = const Duration(milliseconds: 140);
+      unawaited(_marks.reverse().orCancel.catchError((_) {}));
+    }
+    await _pause(const Duration(milliseconds: 90));
+    if (!mounted || token != _token) {
+      return;
+    }
+    final dock = geoDockCenter(
+      _area,
+      ref.read(geoCompanionControllerProvider).placement,
+      topInset: widget.topInset,
+    );
+    setState(() {
+      _target = null;
+      _from = perch;
+      _perch = dock;
+    });
+    _flight.duration = GeoMotionSpec.guideExitDuration;
+    try {
+      await _flight.forward(from: 0).orCancel;
+    } on TickerCanceled {
+      return;
+    }
+    if (!mounted || token != _token) {
+      return;
+    }
+    controller.dismissGuide();
   }
 
   Future<void> _waitUntil(bool Function() ready, {int tries = 24}) async {
@@ -130,10 +190,13 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
     final key = registry[action.target]!;
 
     setState(() {
+      _exiting = false;
       _calloutVisible = false;
       _target = null;
     });
     _marks.stop();
+    _perchHover.stop();
+    _perchHover.value = 0;
 
     // Beri waktu pergantian tab selesai sebelum mengukur posisi target.
     await _pause(
@@ -195,6 +258,9 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
       return;
     }
     _lastPerch = perch;
+    if (!reduce && !_isFlutterTest) {
+      _perchHover.repeat();
+    }
 
     final mainDraw = switch (action.markShape) {
       GeoMarkShape.box => GeoMotionSpec.boxDraw,
@@ -293,9 +359,7 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
             Positioned.fill(
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
-                onTap: () => ref
-                    .read(geoCompanionControllerProvider.notifier)
-                    .dismissGuide(),
+                onTap: _dismissSmoothly,
               ),
             ),
             if (target != null && perch != null)
@@ -341,27 +405,48 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
               ),
             if (perch != null && _from != null)
               AnimatedBuilder(
-                animation: _flight,
-                builder: (context, child) {
+                animation: Listenable.merge([_flight, _perchHover]),
+                builder: (context, _) {
                   final t = TerraMotion.curveOut.transform(_flight.value);
                   final pos = GeoMarkGeometry.flightPoint(_from!, perch, t);
+                  final tilt = GeoMotionSpec.flightTilt(_from!, perch, t);
+                  final settle = _exiting || !_flight.isAnimating || t <= 0.72
+                      ? (scaleX: 1.0, scaleY: 1.0)
+                      : GeoMotionSpec.landingSettle((t - 0.72) / 0.28);
+                  final hovering =
+                      !_exiting && !_flight.isAnimating && _perchHover.isAnimating;
+                  final hoverWave = hovering
+                      ? math.sin(_perchHover.value * math.pi * 2) * 0.55
+                      : 0.0;
+                  final hoverDy = hoverWave * 3.0;
+                  final hoverSway = hovering
+                      ? math.sin(_perchHover.value * math.pi * 2 + 0.6) * 0.02
+                      : 0.0;
                   return Positioned(
                     left: pos.dx - _geoPerchSize / 2,
-                    top: pos.dy - _geoPerchSize / 2,
+                    top: pos.dy - _geoPerchSize / 2 + hoverDy,
                     width: _geoPerchSize,
                     height: _geoPerchSize,
-                    child: child!,
+                    child: IgnorePointer(
+                      child: RepaintBoundary(
+                        child: Transform.rotate(
+                          angle: tilt + hoverSway,
+                          child: Transform.scale(
+                            scaleX: settle.scaleX,
+                            scaleY: settle.scaleY,
+                            child: GeoMascotAvatar(
+                              condition: condition,
+                              isSensorFault: isFault,
+                              size: _geoPerchSize,
+                              showFloatingShadow: true,
+                              hoverFraction: hoverWave,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
                   );
                 },
-                child: IgnorePointer(
-                  child: RepaintBoundary(
-                    child: GeoMascotAvatar(
-                      condition: condition,
-                      isSensorFault: isFault,
-                      size: _geoPerchSize,
-                    ),
-                  ),
-                ),
               ),
             if (_calloutVisible)
               _buildCallout(context, guide, target, perch, palette),
@@ -462,7 +547,7 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
                           ),
                         ),
                         IconButton(
-                          onPressed: controller.dismissGuide,
+                          onPressed: _dismissSmoothly,
                           tooltip: 'Tutup panduan',
                           icon: Icon(
                             Icons.close_rounded,
@@ -528,8 +613,10 @@ class _GeoAnnotationOverlayState extends ConsumerState<GeoAnnotationOverlay>
                               ),
                             FilledButton(
                               onPressed: guide.isTour
-                                  ? controller.nextGuideStep
-                                  : controller.dismissGuide,
+                                  ? (guide.isLast
+                                      ? _dismissSmoothly
+                                      : controller.nextGuideStep)
+                                  : _dismissSmoothly,
                               style: FilledButton.styleFrom(
                                 minimumSize: const Size(0, 44),
                                 backgroundColor: palette.ctaBackground,

@@ -101,6 +101,60 @@ void main() {
       final straightMid = Offset.lerp(from, to, 0.5)!;
       expect((mid - straightMid).distance, greaterThan(1));
     });
+
+    test('flightTilt nol di ujung, memuncak di tengah, dan terbatasi', () {
+      const rightFrom = Offset(40, 500);
+      const rightTo = Offset(280, 220);
+      expect(GeoMotionSpec.flightTilt(rightFrom, rightTo, 0), closeTo(0, 1e-6));
+      expect(GeoMotionSpec.flightTilt(rightFrom, rightTo, 1), closeTo(0, 1e-6));
+      final midRight = GeoMotionSpec.flightTilt(rightFrom, rightTo, 0.5);
+      expect(midRight, greaterThan(0));
+      expect(midRight, inInclusiveRange(-0.22, 0.22));
+      final midLeft = GeoMotionSpec.flightTilt(rightTo, rightFrom, 0.5);
+      expect(midLeft, lessThan(0));
+      expect(midLeft, inInclusiveRange(-0.22, 0.22));
+    });
+
+    test('landingSettle memadat lembut lalu kembali tepat ke 1.0', () {
+      final start = GeoMotionSpec.landingSettle(0);
+      expect(start.scaleX, closeTo(1.0, 1e-6));
+      expect(start.scaleY, closeTo(1.0, 1e-6));
+
+      final cushion = GeoMotionSpec.landingSettle(0.25);
+      expect(cushion.scaleY, lessThan(1.0));
+      expect(cushion.scaleX, greaterThan(1.0));
+
+      final end = GeoMotionSpec.landingSettle(1);
+      expect(end.scaleX, closeTo(1.0, 1e-6));
+      expect(end.scaleY, closeTo(1.0, 1e-6));
+    });
+
+    test('resolveDragDrop membedakan seret lambat, lempar lintas layar, dan lipat tepi', () {
+      const area = Size(360, 760);
+      final slowLeft = GeoMotionSpec.resolveDragDrop(
+        center: const Offset(100, 300),
+        velocity: Offset.zero,
+        area: area,
+      );
+      expect(slowLeft.dockRight, isFalse);
+      expect(slowLeft.tucked, isFalse);
+
+      final flingRight = GeoMotionSpec.resolveDragDrop(
+        center: const Offset(120, 300),
+        velocity: const Offset(620, 0),
+        area: area,
+      );
+      expect(flingRight.dockRight, isTrue);
+      expect(flingRight.tucked, isFalse);
+
+      final flingTuckRight = GeoMotionSpec.resolveDragDrop(
+        center: const Offset(300, 300),
+        velocity: const Offset(900, 0),
+        area: area,
+      );
+      expect(flingTuckRight.dockRight, isTrue);
+      expect(flingTuckRight.tucked, isTrue);
+    });
   });
 
   group('Aksi dan tag Geo', () {

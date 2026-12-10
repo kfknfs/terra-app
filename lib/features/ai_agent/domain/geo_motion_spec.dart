@@ -6,19 +6,25 @@ enum GeoCompanionMood { idle, thinking, speaking, guiding, alert, sleeping }
 
 /// Angka gerak Geo di satu tempat. Detik, piksel logis, radian.
 abstract final class GeoMotionSpec {
-  static const double dockSize = 56;
+  static const double dockSize = 66;
   static const double dockMargin = 8;
 
   /// Napas melayang: amplitudo piksel dan periode detik.
-  static const double hoverAmplitude = 2.4;
-  static const double hoverPeriod = 2.8;
+  static const double hoverAmplitude = 3.6;
+  static const double hoverPeriod = 2.6;
   static const double sleepHoverAmplitude = 1.2;
   static const double sleepHoverPeriod = 4.2;
 
   static const Duration autoSleepAfter = Duration(seconds: 50);
   static const Duration snapDuration = Duration(milliseconds: 360);
-  static const Duration popDuration = Duration(milliseconds: 260);
+  static const Duration popDuration = Duration(milliseconds: 240);
   static const Duration flightDuration = Duration(milliseconds: 480);
+  static const Duration guideExitDuration = Duration(milliseconds: 300);
+  static const Duration chatPullInDuration = Duration(milliseconds: 520);
+  static const Duration chatPullOutDuration = Duration(milliseconds: 340);
+  static const Duration menuInDuration = Duration(milliseconds: 220);
+  static const Duration menuOutDuration = Duration(milliseconds: 160);
+  static const Duration tuckDuration = Duration(milliseconds: 320);
   static const Duration whisperDuration = Duration(milliseconds: 2600);
 
   /// Satu putaran cahaya aura saat berpikir atau memandu.
@@ -30,13 +36,58 @@ abstract final class GeoMotionSpec {
   static const double stretchMax = 0.14;
 
   /// Seberapa jauh Geo masuk ke tepi saat dilipat (bagian yang tersisa).
-  static const double tuckVisible = 20;
+  static const double tuckVisible = 24;
 
   static const Duration markStagger = Duration(milliseconds: 170);
   static const Duration boxDraw = Duration(milliseconds: 640);
   static const Duration circleDraw = Duration(milliseconds: 560);
   static const Duration underlineDraw = Duration(milliseconds: 420);
   static const Duration arrowDraw = Duration(milliseconds: 520);
+
+  /// Kemiringan halus badan Geo mengikuti arah gerak saat terbang melengkung.
+  static double flightTilt(Offset from, Offset to, double t) {
+    final dx = to.dx - from.dx;
+    if (dx.abs() < 1) {
+      return 0;
+    }
+    final dir = dx >= 0 ? 1.0 : -1.0;
+    final mag = math.max(0.06, math.min(0.22, dx.abs() / 600));
+    return dir * mag * math.sin(t.clamp(0.0, 1.0) * math.pi);
+  }
+
+  /// Skala pendaratan teredam (`scaleX`, `scaleY`): memadat lembut saat
+  /// menyentuh dock lalu kembali tepat ke `(1.0, 1.0)` di akhir kurva.
+  static ({double scaleX, double scaleY}) landingSettle(double t) {
+    final u = t.clamp(0.0, 1.0);
+    final env = (1.0 - u) * (1.0 - u);
+    final wave = -math.sin(u * math.pi * 2.0) * env;
+    return (
+      scaleX: 1.0 - 0.09 * wave,
+      scaleY: 1.0 + 0.12 * wave,
+    );
+  }
+
+  /// Menentukan sisi tempel dan status lipat saat Geo dilepas dari drag,
+  /// mempertimbangkan posisi akhir dan kecepatan lemparan horizontal jari.
+  static ({bool dockRight, bool tucked}) resolveDragDrop({
+    required Offset center,
+    required Offset velocity,
+    required Size area,
+  }) {
+    final vx = velocity.dx;
+    final beyondEdge = center.dx < 0 || center.dx > area.width;
+    if (beyondEdge) {
+      return (dockRight: center.dx >= area.width / 2, tucked: true);
+    }
+    if (vx.abs() >= 480) {
+      final flingRight = vx > 0;
+      final tuckIntoEdge =
+          (flingRight && center.dx > area.width * 0.65 && vx > 680) ||
+          (!flingRight && center.dx < area.width * 0.35 && vx < -680);
+      return (dockRight: flingRight, tucked: tuckIntoEdge);
+    }
+    return (dockRight: center.dx >= area.width / 2, tucked: false);
+  }
 }
 
 /// Pembangkit angka acak kecil dengan seed, supaya coretan identik tiap frame

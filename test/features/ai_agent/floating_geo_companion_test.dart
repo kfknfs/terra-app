@@ -11,6 +11,7 @@ import 'package:terra/features/ai_agent/presentation/widgets/geo_mascot_avatar.d
 import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
 import 'package:terra/features/ai_agent/providers/geo_companion_providers.dart';
 import 'package:terra/features/auth/data/mock_auth_repository.dart';
+import 'package:terra/features/dashboard/domain/dashboard_condition.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
 import 'package:terra/features/history/presentation/history_screen.dart';
@@ -311,6 +312,101 @@ void main() {
     expect(container.read(geoCompanionControllerProvider).guide, isNull);
     expect(find.text('Geo menunjuk'), findsNothing);
     expect(_dockAvatar(), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'GeoMascotAvatar tampil tanpa bingkai lingkaran dan mendukung bayangan melayang',
+    (tester) async {
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            theme: AppTheme.dark,
+            home: const Scaffold(
+              body: Center(
+                child: GeoMascotAvatar(
+                  condition: DashboardCondition.aman,
+                  size: 66,
+                  showFloatingShadow: true,
+                  hoverFraction: -0.6,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final avatarFinder = find.byType(GeoMascotAvatar);
+      expect(avatarFinder, findsOneWidget);
+      final boxes = tester.widgetList<DecoratedBox>(
+        find.descendant(of: avatarFinder, matching: find.byType(DecoratedBox)),
+      );
+      for (final b in boxes) {
+        final dec = b.decoration;
+        if (dec is BoxDecoration) {
+          expect(dec.shape, isNot(BoxShape.circle));
+        }
+      }
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('animasi tarik chat saat ketuk Geo berjalan mulus tanpa error', (
+    tester,
+  ) async {
+    final harness = _Harness();
+    await harness.pump(tester, reduceMotion: false);
+
+    await tester.tap(_dockAvatar());
+    await tester.pump();
+    await _pumpFor(tester, ms: 240, step: 40);
+    expect(find.byTooltip('Tutup chat Geo'), findsOneWidget);
+    await _pumpFor(tester, ms: 400, step: 50);
+
+    expect(find.text('Mode Lokal'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+
+    await tester.tap(find.byTooltip('Tutup chat Geo'));
+    await tester.pump();
+    await _pumpFor(tester, ms: 500, step: 50);
+
+    expect(find.text('Mode Lokal'), findsNothing);
+    expect(_dockAvatar(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('panduan Geo ke target Tentang otomatis menyelaraskan sub-tab aktif', (
+    tester,
+  ) async {
+    final harness = _Harness();
+    await harness.pump(tester);
+    final container = harness.container(tester);
+
+    container
+        .read(geoCompanionControllerProvider.notifier)
+        .startGuide([GeoAction.forTarget(GeoTargetId.aboutTeamInfo)]);
+    await tester.pump();
+    await _pumpFor(tester);
+
+    expect(find.byType(AboutScreen), findsOneWidget);
+    expect(container.read(aboutTabProvider), 2);
+    expect(find.text('Tim Pengembang · IK-2B'), findsOneWidget);
+
+    container
+        .read(geoCompanionControllerProvider.notifier)
+        .startGuide([GeoAction.forTarget(GeoTargetId.aboutWarningSound)]);
+    await tester.pump();
+    await _pumpFor(tester);
+
+    expect(container.read(aboutTabProvider), 1);
+    expect(
+      find.descendant(
+        of: find.byType(AboutScreen),
+        matching: find.text('Suara Peringatan'),
+      ),
+      findsOneWidget,
+    );
     expect(tester.takeException(), isNull);
   });
 }

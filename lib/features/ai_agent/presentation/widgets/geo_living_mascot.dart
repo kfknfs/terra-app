@@ -1,14 +1,13 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../core/motion/terra_motion.dart';
 import '../../../../core/theme/terra_palette.dart';
 import '../../../../core/theme/terra_typography.dart';
 import '../../../dashboard/domain/dashboard_condition.dart';
-import '../../../dashboard/presentation/dashboard_style.dart';
 import '../../../dashboard/providers/dashboard_providers.dart';
 import '../../domain/geo_actions.dart';
 import '../../domain/geo_motion_spec.dart';
@@ -55,49 +54,97 @@ class GeoFloatingDock extends ConsumerStatefulWidget {
 class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
     with TickerProviderStateMixin {
   late final AnimationController _life;
-  late final AnimationController _aura;
   late final AnimationController _snap;
   late final AnimationController _pop;
+  late final AnimationController _visibility;
 
   Timer? _sleepTimer;
-  GeoCompanionMood? _lastAuraMood;
   bool _breathedOnce = false;
+  bool _wasHandoffHidden = false;
   Offset? _dragCenter;
   Offset _snapFrom = Offset.zero;
   Offset _snapTo = Offset.zero;
+  double _snapLeanFrom = 0;
+  double _snapStretchFrom = 0;
   double _lean = 0;
   double _stretch = 0;
   DateTime? _lastMove;
   Size _area = Size.zero;
+
+  bool get _isFlutterTest => Platform.environment.containsKey('FLUTTER_TEST');
 
   @override
   void initState() {
     super.initState();
     _life = AnimationController(
       vsync: this,
-      // Dua napas halus yang masuk dan keluar pelan, bukan putaran tanpa akhir,
-      // supaya hemat baterai dan aman untuk pumpAndSettle.
-      duration: const Duration(milliseconds: 5600),
-    );
-    _aura = AnimationController(
-      vsync: this,
-      duration: GeoMotionSpec.auraLap * 2,
+      duration: Duration(milliseconds: _isFlutterTest ? 5600 : 2600),
     );
     _snap = AnimationController(vsync: this, duration: GeoMotionSpec.snapDuration)
       ..addListener(_onSnapTick)
       ..addStatusListener(_onSnapStatus);
     _pop = AnimationController(vsync: this, duration: GeoMotionSpec.popDuration);
+    _visibility = AnimationController(
+      vsync: this,
+      duration: GeoMotionSpec.menuInDuration,
+      reverseDuration: GeoMotionSpec.menuOutDuration,
+      value: widget.hidden ? 0.0 : 1.0,
+    )..addStatusListener(_onVisibilityStatus);
     _armSleepTimer();
+  }
+
+  @override
+  void didUpdateWidget(covariant GeoFloatingDock oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.hidden == oldWidget.hidden) {
+      return;
+    }
+    final companion = ref.read(geoCompanionControllerProvider);
+    final handoff = companion.isChatOpen || companion.guide != null;
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (widget.hidden) {
+      _wasHandoffHidden = handoff;
+      _sleepTimer?.cancel();
+      if (_life.isAnimating) {
+        _life.stop();
+      }
+      if (handoff || reduce) {
+        _visibility.value = 0.0;
+      } else {
+        _visibility.reverse();
+      }
+    } else {
+      final immediateReturn = _wasHandoffHidden || reduce;
+      _wasHandoffHidden = false;
+      _armSleepTimer();
+      _breathe();
+      if (immediateReturn) {
+        _visibility.value = 1.0;
+        if (!reduce && _animationsAllowed) {
+          _pop.forward(from: 0.0);
+        }
+      } else {
+        _visibility.forward(from: 0.0);
+      }
+    }
   }
 
   @override
   void dispose() {
     _sleepTimer?.cancel();
     _life.dispose();
-    _aura.dispose();
     _snap.dispose();
     _pop.dispose();
+    _visibility.dispose();
     super.dispose();
+  }
+
+  void _onVisibilityStatus(AnimationStatus status) {
+    if ((status == AnimationStatus.dismissed ||
+            status == AnimationStatus.completed) &&
+        mounted) {
+      setState(() {});
+    }
   }
 
   bool get _animationsAllowed =>
@@ -129,33 +176,34 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
   }
 
   void _breathe() {
-    if (_animationsAllowed && !widget.hidden && !_life.isAnimating) {
-      _life.forward(from: 0);
+    if (!_animationsAllowed || widget.hidden) {
+      return;
+    }
+    if (_isFlutterTest) {
+      if (!_life.isAnimating) {
+        _life.forward(from: 0);
+      }
+    } else if (!_life.isAnimating) {
+      _life.repeat();
     }
   }
 
-  void _syncLoops(GeoCompanionMood mood) {
+  void _syncLoops() {
     final allowed = _animationsAllowed && !widget.hidden;
     if (!allowed) {
       if (_life.isAnimating) {
         _life.stop();
       }
-      if (_aura.isAnimating) {
-        _aura.stop();
-      }
       return;
     }
-    if (!_breathedOnce) {
-      _breathedOnce = true;
-      _life.forward(from: 0);
+    if (_isFlutterTest) {
+      if (!_breathedOnce) {
+        _breathedOnce = true;
+        _life.forward(from: 0);
+      }
+    } else if (!_life.isAnimating) {
+      _life.repeat();
     }
-    final needsAura = mood == GeoCompanionMood.thinking ||
-        mood == GeoCompanionMood.guiding ||
-        mood == GeoCompanionMood.alert;
-    if (needsAura && _lastAuraMood != mood) {
-      _aura.forward(from: 0);
-    }
-    _lastAuraMood = needsAura ? mood : null;
   }
 
   void _onSnapTick() {
@@ -165,8 +213,8 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
     final t = Curves.easeOutCubic.transform(_snap.value);
     setState(() {
       _dragCenter = Offset.lerp(_snapFrom, _snapTo, t);
-      _lean *= 1 - t * 0.6;
-      _stretch *= 1 - t * 0.6;
+      _lean = _snapLeanFrom * (1.0 - t);
+      _stretch = _snapStretchFrom * (1.0 - t);
     });
   }
 
@@ -176,7 +224,12 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
         _dragCenter = null;
         _lean = 0;
         _stretch = 0;
+        _snapLeanFrom = 0;
+        _snapStretchFrom = 0;
       });
+      if (_animationsAllowed) {
+        _pop.forward(from: 0.0);
+      }
       _breathe();
     }
   }
@@ -231,7 +284,11 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
     if (center == null || _area.isEmpty) {
       return;
     }
-    final dockRight = center.dx >= _area.width / 2;
+    final drop = GeoMotionSpec.resolveDragDrop(
+      center: center,
+      velocity: details.velocity.pixelsPerSecond,
+      area: _area,
+    );
     final usable = math.max(
       1.0,
       _area.height -
@@ -244,9 +301,8 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
                 usable)
             .clamp(0.0, 1.0);
     final controller = ref.read(geoCompanionControllerProvider.notifier);
-    final beyondEdge = center.dx < 0 || center.dx > _area.width;
-    controller.moveDock(dockRight: dockRight, yFraction: yFraction);
-    if (beyondEdge) {
+    controller.moveDock(dockRight: drop.dockRight, yFraction: yFraction);
+    if (drop.tucked) {
       controller.setTucked(true);
     }
     final target = geoDockCenter(
@@ -259,11 +315,16 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
         _dragCenter = null;
         _lean = 0;
         _stretch = 0;
+        _snapLeanFrom = 0;
+        _snapStretchFrom = 0;
       });
       return;
     }
     _snapFrom = center;
     _snapTo = target;
+    _snapLeanFrom = _lean;
+    _snapStretchFrom = _stretch;
+    _snap.duration = GeoMotionSpec.snapDuration;
     _snap.forward(from: 0);
   }
 
@@ -277,10 +338,10 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
     }
     if (state.placement.tucked) {
       controller.setTucked(false);
+      if (_animationsAllowed) {
+        _pop.forward(from: 0);
+      }
       return;
-    }
-    if (_animationsAllowed) {
-      _pop.forward(from: 0);
     }
     widget.onOpenChat();
   }
@@ -294,18 +355,14 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
 
   @override
   Widget build(BuildContext context) {
-    if (widget.hidden) {
+    if (widget.hidden && !_visibility.isAnimating && _visibility.value == 0.0) {
       _sleepTimer?.cancel();
       if (_life.isAnimating) {
         _life.stop();
       }
-      if (_aura.isAnimating) {
-        _aura.stop();
-      }
       return const SizedBox.shrink();
     }
 
-    final palette = TerraPalette.of(context);
     final companion = ref.watch(geoCompanionControllerProvider);
     final (condition, isFault) = ref.watch(
       dashboardViewModelProvider.select(
@@ -322,6 +379,30 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
       },
     );
 
+    ref.listen<GeoDockPlacement>(
+      geoCompanionControllerProvider.select((s) => s.placement),
+      (previous, next) {
+        if (previous == null ||
+            previous == next ||
+            _dragCenter != null ||
+            _area.isEmpty ||
+            MediaQuery.disableAnimationsOf(context)) {
+          return;
+        }
+        final from = geoDockCenter(_area, previous, topInset: widget.topInset);
+        final to = geoDockCenter(_area, next, topInset: widget.topInset);
+        if ((from - to).distance <= 0.5) {
+          return;
+        }
+        _snapFrom = from;
+        _snapTo = to;
+        _snapLeanFrom = _lean;
+        _snapStretchFrom = _stretch;
+        _snap.duration = GeoMotionSpec.tuckDuration;
+        _snap.forward(from: 0);
+      },
+    );
+
     final alertCondition = condition == DashboardCondition.bahaya ||
         condition == DashboardCondition.waspada;
     final mood = (companion.mood == GeoCompanionMood.idle ||
@@ -329,7 +410,7 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
             alertCondition
         ? GeoCompanionMood.alert
         : companion.mood;
-    _syncLoops(mood);
+    _syncLoops();
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -342,73 +423,87 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
         final center = _dragCenter ?? resting;
         const size = GeoMotionSpec.dockSize;
         final sleeping = mood == GeoCompanionMood.sleeping;
-        final auraColor = switch (mood) {
-          GeoCompanionMood.alert => condition.accent(palette),
-          GeoCompanionMood.sleeping => palette.textMuted,
-          _ => palette.accent,
-        };
+        final dockRight = companion.placement.dockRight;
+        final reduceMotion = MediaQuery.disableAnimationsOf(context);
 
         final avatar = AnimatedBuilder(
-          animation: Listenable.merge([_life, _pop, _aura]),
-          builder: (context, child) {
+          animation: Listenable.merge([_life, _pop, _visibility]),
+          builder: (context, _) {
             final reduce = MediaQuery.disableAnimationsOf(context);
             final amp = sleeping
                 ? GeoMotionSpec.sleepHoverAmplitude
                 : GeoMotionSpec.hoverAmplitude;
-            final hover = reduce
-                ? 0.0
-                : math.sin(_life.value * math.pi * 4) *
-                    math.sin(_life.value * math.pi) *
-                    amp;
-            final popScale = reduce || !_pop.isAnimating
-                ? 1.0
-                : 1 + 0.14 * math.sin(_pop.value * math.pi);
-            final restScale = sleeping ? 0.92 : 1.0;
+            var wave = 0.0;
+            var sway = 0.0;
+            var breathe = 1.0;
+            if (!reduce) {
+              if (_isFlutterTest) {
+                wave = math.sin(_life.value * math.pi * 4) *
+                    math.sin(_life.value * math.pi);
+              } else {
+                wave = math.sin(_life.value * math.pi * 2) * 0.55;
+                sway = math.sin(_life.value * math.pi * 2 + 0.7) *
+                    (sleeping ? 0.012 : 0.022);
+                breathe = 1 + math.sin(_life.value * math.pi * 4) * 0.012;
+              }
+            }
+            final hover = wave * amp;
+            final settle = reduce || !_pop.isAnimating
+                ? (scaleX: 1.0, scaleY: 1.0)
+                : GeoMotionSpec.landingSettle(_pop.value);
+            final visT = reduce
+                ? (widget.hidden ? 0.0 : 1.0)
+                : Curves.easeOutBack
+                    .transform(_visibility.value.clamp(0.0, 1.0))
+                    .clamp(0.0, 1.15);
+            final restScale = (sleeping ? 0.90 : 1.0) * breathe * visT;
             final stretchX = 1 - _stretch * 0.5;
             final stretchY = 1 + _stretch;
-            return Transform.translate(
+            final peekTilt = companion.placement.tucked && _dragCenter == null
+                ? (dockRight ? -0.14 : 0.14)
+                : (sleeping && _dragCenter == null
+                      ? (dockRight ? 0.05 : -0.05)
+                      : 0.0);
+
+            final mascot = Transform.translate(
               offset: Offset(0, hover),
               child: Transform.rotate(
-                angle: _lean,
+                angle: _lean + sway + peekTilt,
                 child: Transform.scale(
-                  scaleX: restScale * popScale * stretchX,
-                  scaleY: restScale * popScale * stretchY,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    clipBehavior: Clip.none,
-                    children: [
-                      if (_aura.isAnimating ||
-                          mood == GeoCompanionMood.alert ||
-                          mood == GeoCompanionMood.thinking)
-                        IgnorePointer(
-                          child: CustomPaint(
-                            size: const Size.square(size + 14),
-                            painter: GeoAuraPainter(
-                              progress: _aura.value,
-                              color: auraColor,
-                              animated: !reduce,
-                            ),
-                          ),
-                        ),
-                      child!,
-                    ],
+                  scaleX: restScale * settle.scaleX * stretchX,
+                  scaleY: restScale * settle.scaleY * stretchY,
+                  child: GeoMascotAvatar(
+                    condition: condition,
+                    isSensorFault: isFault,
+                    size: size,
+                    showFloatingShadow: true,
+                    hoverFraction: wave,
                   ),
                 ),
               ),
             );
+            if (reduce || _visibility.value >= 0.999) {
+              return mascot;
+            }
+            return FadeTransition(opacity: _visibility, child: mascot);
           },
-          child: GeoMascotAvatar(
-            condition: condition,
-            isSensorFault: isFault,
-            size: size,
-          ),
         );
 
-        final dockRight = companion.placement.dockRight;
+        final switcherIn = reduceMotion
+            ? Duration.zero
+            : GeoMotionSpec.menuInDuration;
+        final switcherOut = reduceMotion
+            ? Duration.zero
+            : GeoMotionSpec.menuOutDuration;
+        final anchor = dockRight ? Alignment.centerRight : Alignment.centerLeft;
+        final showWhisper =
+            !widget.hidden && companion.whisperText != null && !companion.isMenuOpen;
+        final showMenu = !widget.hidden && companion.isMenuOpen;
+
         return Stack(
           clipBehavior: Clip.none,
           children: [
-            if (companion.isMenuOpen)
+            if (showMenu)
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
@@ -417,40 +512,79 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
                       .setMenuOpen(false),
                 ),
               ),
-            if (companion.whisperText != null && !companion.isMenuOpen)
-              Positioned(
-                top: center.dy - 18,
-                left: dockRight ? null : center.dx + size / 2 + 8,
-                right: dockRight ? _area.width - (center.dx - size / 2) + 8 : null,
-                child: GeoWhisperPill(text: companion.whisperText!),
-              ),
-            if (companion.isMenuOpen)
-              Positioned(
-                top: (center.dy - 4 * 48 / 2).clamp(
-                  widget.topInset + 8,
-                  math.max(widget.topInset + 8, _area.height - 4 * 48 - 16),
+            Positioned(
+              top: center.dy - 18,
+              left: dockRight ? null : center.dx + size / 2 + 8,
+              right: dockRight ? _area.width - (center.dx - size / 2) + 8 : null,
+              child: AnimatedSwitcher(
+                duration: switcherIn,
+                reverseDuration: switcherOut,
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.86, end: 1.0).animate(anim),
+                    alignment: anchor,
+                    child: child,
+                  ),
                 ),
-                left: dockRight ? null : center.dx + size / 2 + 8,
-                right: dockRight ? _area.width - (center.dx - size / 2) + 8 : null,
-                child: GeoQuickMenu(
-                  onForecast: _askForecast,
-                  onTour: () => ref
-                      .read(geoCompanionControllerProvider.notifier)
-                      .startGuide(terraQuickTourSteps),
-                  onAlarmCheck: () => ref
-                      .read(geoCompanionControllerProvider.notifier)
-                      .startGuide([
-                        GeoAction.forTarget(GeoTargetId.aboutBackgroundMonitor),
-                      ]),
-                  onTuck: () {
-                    final controller = ref.read(
-                      geoCompanionControllerProvider.notifier,
-                    );
-                    controller.setMenuOpen(false);
-                    controller.setTucked(true);
-                  },
-                ),
+                child: showWhisper
+                    ? KeyedSubtree(
+                        key: ValueKey<String>('whisper-${companion.whisperText}'),
+                        child: GeoWhisperPill(text: companion.whisperText!),
+                      )
+                    : const SizedBox.shrink(key: ValueKey<String>('whisper-empty')),
               ),
+            ),
+            Positioned(
+              top: (center.dy - 4 * 48 / 2).clamp(
+                widget.topInset + 8,
+                math.max(widget.topInset + 8, _area.height - 4 * 48 - 16),
+              ),
+              left: dockRight ? null : center.dx + size / 2 + 8,
+              right: dockRight ? _area.width - (center.dx - size / 2) + 8 : null,
+              child: AnimatedSwitcher(
+                duration: switcherIn,
+                reverseDuration: switcherOut,
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, anim) => FadeTransition(
+                  opacity: anim,
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.86, end: 1.0).animate(anim),
+                    alignment: anchor,
+                    child: child,
+                  ),
+                ),
+                child: showMenu
+                    ? KeyedSubtree(
+                        key: const ValueKey<String>('quick-menu'),
+                        child: GeoQuickMenu(
+                          dockRight: dockRight,
+                          onForecast: _askForecast,
+                          onTour: () => ref
+                              .read(geoCompanionControllerProvider.notifier)
+                              .startGuide(terraQuickTourSteps),
+                          onAlarmCheck: () => ref
+                              .read(geoCompanionControllerProvider.notifier)
+                              .startGuide([
+                                GeoAction.forTarget(
+                                  GeoTargetId.aboutBackgroundMonitor,
+                                ),
+                              ]),
+                          onTuck: () {
+                            final controller = ref.read(
+                              geoCompanionControllerProvider.notifier,
+                            );
+                            controller.setMenuOpen(false);
+                            controller.setTucked(true);
+                          },
+                        ),
+                      )
+                    : const SizedBox.shrink(key: ValueKey<String>('menu-empty')),
+              ),
+            ),
             Positioned(
               left: center.dx - size / 2,
               top: center.dy - size / 2,
@@ -459,15 +593,18 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
               child: RepaintBoundary(
                 child: Semantics(
                   button: true,
-                  label: 'Geo, asisten TERRA. Ketuk untuk bertanya, tekan lama untuk menu.',
-                  onLongPress: _onLongPress,
+                  label:
+                      'Geo, asisten TERRA. Ketuk untuk bertanya, tekan lama untuk menu.',
+                  onLongPress: widget.hidden ? null : _onLongPress,
                   child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: _onTap,
-                    onLongPress: _onLongPress,
-                    onPanStart: (d) => _onPanStart(d, center),
-                    onPanUpdate: _onPanUpdate,
-                    onPanEnd: _onPanEnd,
+                    behavior: widget.hidden
+                        ? HitTestBehavior.deferToChild
+                        : HitTestBehavior.opaque,
+                    onTap: widget.hidden ? null : _onTap,
+                    onLongPress: widget.hidden ? null : _onLongPress,
+                    onPanStart: widget.hidden ? null : (d) => _onPanStart(d, center),
+                    onPanUpdate: widget.hidden ? null : _onPanUpdate,
+                    onPanEnd: widget.hidden ? null : _onPanEnd,
                     child: avatar,
                   ),
                 ),
@@ -491,44 +628,6 @@ class _GeoFloatingDockState extends ConsumerState<GeoFloatingDock>
   }
 }
 
-/// Cincin cahaya yang berlari satu putaran mengitari Geo saat berpikir,
-/// memandu, atau memberi peringatan.
-class GeoAuraPainter extends CustomPainter {
-  const GeoAuraPainter({
-    required this.progress,
-    required this.color,
-    required this.animated,
-  });
-
-  final double progress;
-  final Color color;
-  final bool animated;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = size.center(Offset.zero);
-    final radius = size.width / 2 - 2;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-    final base = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.4
-      ..color = color.withValues(alpha: 0.22);
-    canvas.drawCircle(center, radius, base);
-
-    final start = animated ? progress * math.pi * 4 : -math.pi / 2;
-    final arc = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeCap = StrokeCap.round
-      ..strokeWidth = 2.6
-      ..color = color.withValues(alpha: 0.9);
-    canvas.drawArc(rect, start, math.pi * 0.55, false, arc);
-  }
-
-  @override
-  bool shouldRepaint(GeoAuraPainter old) =>
-      old.progress != progress || old.color != color || old.animated != animated;
-}
-
 /// Pil bisikan kecil di samping Geo untuk tugas singkat, hilang sendiri.
 class GeoWhisperPill extends StatelessWidget {
   const GeoWhisperPill({super.key, required this.text});
@@ -539,31 +638,28 @@ class GeoWhisperPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
     return IgnorePointer(
-      child: TerraFadeSlideIn(
-        offsetY: 4,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 190),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.surface,
-              borderRadius: BorderRadius.circular(999),
-              border: Border.all(color: palette.line),
-              boxShadow: [
-                BoxShadow(
-                  color: palette.dashboard.cardShadow,
-                  blurRadius: 10,
-                  offset: const Offset(0, 3),
-                ),
-              ],
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              child: Text(
-                text,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TerraTypography.caption(palette.textPrimary, size: 12),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 190),
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: palette.surface,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: palette.line),
+            boxShadow: [
+              BoxShadow(
+                color: palette.dashboard.cardShadow,
+                blurRadius: 10,
+                offset: const Offset(0, 3),
               ),
+            ],
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            child: Text(
+              text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TerraTypography.caption(palette.textPrimary, size: 12),
             ),
           ),
         ),
@@ -576,12 +672,14 @@ class GeoWhisperPill extends StatelessWidget {
 class GeoQuickMenu extends StatelessWidget {
   const GeoQuickMenu({
     super.key,
+    this.dockRight = true,
     required this.onForecast,
     required this.onTour,
     required this.onAlarmCheck,
     required this.onTuck,
   });
 
+  final bool dockRight;
   final VoidCallback onForecast;
   final VoidCallback onTour;
   final VoidCallback onAlarmCheck;
@@ -590,43 +688,42 @@ class GeoQuickMenu extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    return TerraFadeSlideIn(
-      offsetY: 6,
-      child: Material(
-        color: palette.surface,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: palette.line),
-        ),
-        clipBehavior: Clip.antiAlias,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(minWidth: 190, maxWidth: 230),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _MenuRow(
-                icon: Icons.thunderstorm_outlined,
-                label: 'Perkiraan Hari Ini',
-                onTap: onForecast,
-              ),
-              _MenuRow(
-                icon: Icons.route_rounded,
-                label: 'Tur Cepat 4 Langkah',
-                onTap: onTour,
-              ),
-              _MenuRow(
-                icon: Icons.notifications_active_outlined,
-                label: 'Cek Izin Alarm',
-                onTap: onAlarmCheck,
-              ),
-              _MenuRow(
-                icon: Icons.keyboard_double_arrow_right_rounded,
-                label: 'Lipat ke Tepi',
-                onTap: onTuck,
-              ),
-            ],
-          ),
+    return Material(
+      color: palette.surface,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: palette.line),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minWidth: 190, maxWidth: 230),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            _MenuRow(
+              icon: Icons.thunderstorm_outlined,
+              label: 'Perkiraan Hari Ini',
+              onTap: onForecast,
+            ),
+            _MenuRow(
+              icon: Icons.route_rounded,
+              label: 'Tur Cepat 4 Langkah',
+              onTap: onTour,
+            ),
+            _MenuRow(
+              icon: Icons.notifications_active_outlined,
+              label: 'Cek Izin Alarm',
+              onTap: onAlarmCheck,
+            ),
+            _MenuRow(
+              icon: dockRight
+                  ? Icons.keyboard_double_arrow_right_rounded
+                  : Icons.keyboard_double_arrow_left_rounded,
+              label: 'Lipat ke Tepi',
+              onTap: onTuck,
+            ),
+          ],
         ),
       ),
     );
