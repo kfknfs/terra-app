@@ -12,6 +12,7 @@ import 'widgets/dashboard_connection_card.dart';
 import 'widgets/dashboard_debug_panel.dart';
 import 'widgets/dashboard_header.dart';
 import 'widgets/dashboard_hero.dart';
+import 'widgets/dashboard_location_card.dart';
 import 'widgets/dashboard_metric_grid.dart';
 import 'widgets/dashboard_trend_card.dart';
 
@@ -67,6 +68,8 @@ class DashboardScreen extends ConsumerWidget {
               const SizedBox(height: 12),
               DashboardConnectionCard(telemetry: state.telemetry),
             ],
+            const SizedBox(height: 12),
+            DashboardLocationCard(state: state),
             const SizedBox(height: 12),
             KeyedSubtree(
               key: anchors[GeoTargetId.dashboardTrendChart],

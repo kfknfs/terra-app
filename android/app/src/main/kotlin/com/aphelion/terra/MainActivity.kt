@@ -143,9 +143,19 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
 
+                "acknowledgeActiveWarning" -> {
+                    TerraMonitorService.acknowledgeActiveWarning(applicationContext)
+                    result.success(true)
+                }
+
                 "scheduleTestOverlayAlarm" -> {
                     val delaySeconds = (call.argument<Int>("delaySeconds") ?: 5).coerceIn(1, 30)
-                    TerraMonitorService.scheduleTestEmergencyAlarm(applicationContext, delaySeconds)
+                    val status = call.argument<String>("status") ?: "BAHAYA"
+                    TerraMonitorService.scheduleTestEmergencyAlarm(
+                        applicationContext,
+                        delaySeconds,
+                        status,
+                    )
                     result.success(true)
                 }
 
@@ -181,10 +191,20 @@ class MainActivity : FlutterActivity() {
         val locationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOCATION_CHANNEL_NAME)
         locationChannel.setMethodCallHandler { call, result ->
             when (call.method) {
-                "hasLocationPermission" -> result.success(hasCoarseLocationPermission())
+                "hasLocationPermission" -> result.success(hasAnyLocationPermission())
                 "getCurrentCoordinates" -> {
                     val requestPermission = call.argument<Boolean>("requestPermission") ?: false
                     handleCoordinatesRequest(requestPermission, result)
+                }
+                "openMapsNavigation" -> {
+                    val lat = call.argument<Double>("latitude")
+                    val lng = call.argument<Double>("longitude")
+                    val label = call.argument<String>("label") ?: "TERRA Node-01"
+                    if (lat == null || lng == null) {
+                        result.success(false)
+                    } else {
+                        result.success(openExternalMaps(lat, lng, label))
+                    }
                 }
                 else -> result.notImplemented()
             }
@@ -204,15 +224,20 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    private fun hasCoarseLocationPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
+    private fun hasAnyLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
             this,
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
     }
 
     private fun handleCoordinatesRequest(requestPermission: Boolean, result: MethodChannel.Result) {
-        if (hasCoarseLocationPermission()) {
+        if (hasAnyLocationPermission()) {
             readCoordinates(result)
             return
         }
@@ -227,7 +252,10 @@ class MainActivity : FlutterActivity() {
         pendingLocationResult = result
         ActivityCompat.requestPermissions(
             this,
-            arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION),
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
             REQ_COARSE_LOCATION,
         )
     }
@@ -243,8 +271,7 @@ class MainActivity : FlutterActivity() {
         }
         val pending = pendingLocationResult ?: return
         pendingLocationResult = null
-        val granted = grantResults.isNotEmpty() &&
-            grantResults[0] == PackageManager.PERMISSION_GRANTED
+        val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
         if (granted) {
             readCoordinates(pending)
         } else {
@@ -261,8 +288,8 @@ class MainActivity : FlutterActivity() {
         }
         val providers = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
-            add(LocationManager.NETWORK_PROVIDER)
             add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
             add(LocationManager.PASSIVE_PROVIDER)
         }
         var best: Location? = null
@@ -272,10 +299,10 @@ class MainActivity : FlutterActivity() {
                 best = candidate
             }
         }
-        val freshLimitMs = 60L * 60L * 1000L
+        val freshLimitMs = 2L * 60L * 1000L
         val fresh = best != null && System.currentTimeMillis() - best.time <= freshLimitMs
         if (fresh) {
-            result.success(locationMap(best!!))
+            result.success(locationMap(best))
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
@@ -313,8 +340,29 @@ class MainActivity : FlutterActivity() {
             "status" to "ok",
             "latitude" to location.latitude,
             "longitude" to location.longitude,
+            "accuracy" to location.accuracy.toDouble(),
             "provider" to (location.provider ?: "unknown"),
         )
+    }
+
+    private fun openExternalMaps(lat: Double, lng: Double, label: String): Boolean {
+        val encoded = Uri.encode(label)
+        val geoIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("geo:$lat,$lng?q=$lat,$lng($encoded)"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(geoIntent)) {
+            return true
+        }
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startIntentSafely(webIntent)
     }
 
     private fun handleEmergencyIntent(intent: Intent?) {
@@ -610,6 +658,9 @@ class MainActivity : FlutterActivity() {
         if (bundle.containsKey("air_humidity")) {
             map["air_humidity"] = bundle.getDouble("air_humidity")
         }
+        if (bundle.containsKey("gps_lat")) map["gps_lat"] = bundle.getDouble("gps_lat")
+        if (bundle.containsKey("gps_lng")) map["gps_lng"] = bundle.getDouble("gps_lng")
+        if (bundle.containsKey("gps_sats")) map["gps_sats"] = bundle.getInt("gps_sats")
         if (bundle.containsKey("led_blue")) map["led_blue"] = bundle.getInt("led_blue")
         if (bundle.containsKey("led_yellow")) map["led_yellow"] = bundle.getInt("led_yellow")
         if (bundle.containsKey("led_red")) map["led_red"] = bundle.getInt("led_red")
@@ -633,11 +684,11 @@ class MainActivity : FlutterActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
             mapOf(
-                "versionName" to (info.versionName ?: "1.6.0"),
+                "versionName" to (info.versionName ?: "1.7.0"),
                 "buildNumber" to PackageInfoCompat.getLongVersionCode(info).toInt(),
             )
         }.getOrElse {
-            mapOf("versionName" to "1.6.0", "buildNumber" to 8)
+            mapOf("versionName" to "1.7.0", "buildNumber" to 9)
         }
     }
 
