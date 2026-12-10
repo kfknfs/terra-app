@@ -326,6 +326,8 @@ void main() {
     );
 
     await tester.pump();
+    await tester.tap(find.text('Informasi'));
+    await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
       find.text('Ambang Kalibrasi ML ESP32'),
       250,

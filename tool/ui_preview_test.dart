@@ -12,6 +12,14 @@ import 'package:terra/core/theme/terra_palette.dart';
 import 'package:terra/core/theme/theme_mode_provider.dart';
 import 'package:terra/features/about/presentation/about_screen.dart';
 import 'package:terra/features/ai_agent/domain/terra_ai_gateway.dart';
+import 'package:terra/features/ai_agent/domain/geo_actions.dart';
+import 'package:terra/features/ai_agent/domain/geo_motion_spec.dart';
+import 'package:terra/features/ai_agent/domain/geo_weather.dart';
+import 'package:terra/features/ai_agent/domain/terra_local_advisor.dart';
+import 'package:terra/features/ai_agent/presentation/widgets/geo_annotation_overlay.dart';
+import 'package:terra/features/ai_agent/presentation/widgets/geo_living_mascot.dart';
+import 'package:terra/features/ai_agent/providers/geo_companion_providers.dart';
+import 'package:terra/features/auth/domain/app_user.dart';
 import 'package:terra/features/ai_agent/domain/terra_ai_models.dart';
 import 'package:terra/features/ai_agent/presentation/ai_agent_screen.dart';
 import 'package:terra/features/ai_agent/providers/ai_agent_providers.dart';
@@ -292,6 +300,7 @@ Widget _shellPreviewApp({
   BackgroundMonitorGateway? backgroundMonitorGateway,
   TerraAiGateway? aiGateway,
   AiAgentState? aiInitialState,
+  GeoCompanionState? geoInitialState,
   bool showAboutBadge = false,
   Widget? customOverlay,
 }) {
@@ -319,6 +328,10 @@ Widget _shellPreviewApp({
       if (aiInitialState != null)
         aiAgentControllerProvider.overrideWith(
           () => _PreviewAiAgentController(aiInitialState),
+        ),
+      if (geoInitialState != null)
+        geoCompanionControllerProvider.overrideWith(
+          () => _PreviewGeoCompanionController(geoInitialState),
         ),
     ],
     child: MaterialApp(
@@ -903,7 +916,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 3,
+        navIndex: 2,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -928,7 +941,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 3,
+        navIndex: 2,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -955,7 +968,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 3,
+        navIndex: 2,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -996,7 +1009,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 3,
+        navIndex: 2,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
         authRepository: authRepo,
@@ -1025,7 +1038,7 @@ void main() {
     );
   });
 
-  testWidgets('render preview Asisten AI (Gelap)', (tester) async {
+  testWidgets('render preview Floating Geo Chat Sheet (Gelap)', (tester) async {
     await _loadRealFonts();
     _configurePhoneViewport(tester, height: 1520);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
@@ -1033,21 +1046,21 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 2,
-        body: const AiAgentScreen(user: user),
+        navIndex: 0,
+        body: _geoChatSheetBody(user),
         dashboardRepository: dashRepo,
-        aiInitialState: _previewAiState(),
+        aiInitialState: _previewForecastState(),
       ),
     );
     await _pumpAndWarm(tester);
 
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('../build/ui_previews/asisten_ai_dark.png'),
+      matchesGoldenFile('../build/ui_previews/geo_chat_sheet_dark.png'),
     );
   });
 
-  testWidgets('render preview Asisten AI (Terang)', (tester) async {
+  testWidgets('render preview Floating Geo Chat Sheet (Terang)', (tester) async {
     await _loadRealFonts();
     _configurePhoneViewport(tester, height: 1520);
     const dashRepo = _StaticDashboardRepository(status: TerraStatus.waspada);
@@ -1055,17 +1068,115 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 2,
-        body: const AiAgentScreen(user: user),
+        navIndex: 0,
+        body: _geoChatSheetBody(user),
         dashboardRepository: dashRepo,
-        aiInitialState: _previewAiState(),
+        aiInitialState: _previewForecastState(),
       ),
     );
     await _pumpAndWarm(tester);
 
     await expectLater(
       find.byType(MaterialApp),
-      matchesGoldenFile('../build/ui_previews/asisten_ai_light.png'),
+      matchesGoldenFile('../build/ui_previews/geo_chat_sheet_light.png'),
+    );
+  });
+
+  testWidgets('render preview Floating Geo Dashboard (Gelap)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: _geoDockBody(user),
+        dashboardRepository: dashRepo,
+        geoInitialState: const GeoCompanionState(
+          whisperText: 'Cek cuaca GPS...',
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/geo_dock_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Floating Geo Dashboard (Terang)', (tester) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: _geoDockBody(user),
+        dashboardRepository: dashRepo,
+        geoInitialState: const GeoCompanionState(
+          whisperText: 'Cek cuaca GPS...',
+        ),
+      ),
+    );
+    await _pumpAndWarm(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/geo_dock_light.png'),
+    );
+  });
+
+  testWidgets('render preview Floating Geo Anotasi Coretan (Gelap)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.dark,
+        navIndex: 0,
+        body: _geoGuideBody(user),
+        dashboardRepository: dashRepo,
+        geoInitialState: _previewGuideState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await _pumpGeoGuide(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/geo_annotation_dark.png'),
+    );
+  });
+
+  testWidgets('render preview Floating Geo Anotasi Coretan (Terang)', (
+    tester,
+  ) async {
+    await _loadRealFonts();
+    _configurePhoneViewport(tester, height: 1520);
+    const dashRepo = _StaticDashboardRepository(status: TerraStatus.aman);
+
+    await tester.pumpWidget(
+      _shellPreviewApp(
+        theme: AppTheme.light,
+        navIndex: 0,
+        body: _geoGuideBody(user),
+        dashboardRepository: dashRepo,
+        geoInitialState: _previewGuideState(),
+      ),
+    );
+    await _pumpAndWarm(tester);
+    await _pumpGeoGuide(tester);
+
+    await expectLater(
+      find.byType(MaterialApp),
+      matchesGoldenFile('../build/ui_previews/geo_annotation_light.png'),
     );
   });
 
@@ -1364,7 +1475,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 3,
+        navIndex: 2,
         showAboutBadge: true,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
@@ -1392,7 +1503,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.dark,
-        navIndex: 3,
+        navIndex: 2,
         showAboutBadge: true,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
@@ -1418,7 +1529,7 @@ void main() {
     await tester.pumpWidget(
       _shellPreviewApp(
         theme: AppTheme.light,
-        navIndex: 3,
+        navIndex: 2,
         showAboutBadge: true,
         body: const AboutScreen(user: user),
         dashboardRepository: dashRepo,
@@ -1505,26 +1616,150 @@ class _PreviewAiAgentController extends AiAgentController {
   AiAgentState build() => _preset;
 }
 
-AiAgentState _previewAiState() {
+class _PreviewGeoCompanionController extends GeoCompanionController {
+  _PreviewGeoCompanionController(this._preset);
+
+  final GeoCompanionState _preset;
+
+  @override
+  GeoCompanionState build() => _preset;
+}
+
+GeoCompanionState _previewGuideState() {
+  return GeoCompanionState(
+    mood: GeoCompanionMood.guiding,
+    guide: GeoGuideSession(
+      steps: terraQuickTourSteps,
+    ),
+  );
+}
+
+/// Dashboard dengan Geo melayang di atasnya, seperti di `MainShell`.
+Widget _geoDockBody(AppUser user) {
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      DashboardScreen(user: user),
+      Positioned.fill(
+        child: GeoFloatingDock(onOpenChat: () {}, topInset: 12),
+      ),
+    ],
+  );
+}
+
+/// Dashboard dengan lapisan anotasi Geo yang sudah berisi satu panduan.
+Widget _geoGuideBody(AppUser user) {
+  return Stack(
+    fit: StackFit.expand,
+    children: [
+      DashboardScreen(user: user),
+      Positioned.fill(
+        child: GeoAnnotationOverlay(onAskGeo: () {}, topInset: 12),
+      ),
+    ],
+  );
+}
+
+/// Sheet chat Geo di atas Dashboard yang diredupkan.
+Widget _geoChatSheetBody(AppUser user) {
+  return Builder(
+    builder: (context) {
+      final palette = TerraPalette.of(context);
+      return Stack(
+        fit: StackFit.expand,
+        children: [
+          DashboardScreen(user: user),
+          ColoredBox(color: Colors.black.withValues(alpha: 0.5)),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: SizedBox(
+              height: 560,
+              child: ClipRRect(
+                borderRadius: const BorderRadius.vertical(
+                  top: Radius.circular(20),
+                ),
+                child: ColoredBox(
+                  color: palette.surface,
+                  child: AiAgentScreen(
+                    user: user,
+                    isSheet: true,
+                    onClose: () {},
+                    onActionSelected: (_) {},
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    },
+  );
+}
+
+/// Memberi waktu terbang, ukur, dan gambar coretan Geo selesai sepenuhnya.
+Future<void> _pumpGeoGuide(WidgetTester tester) async {
+  for (var i = 0; i < 40; i++) {
+    await tester.pump(const Duration(milliseconds: 80));
+  }
+  await tester.runAsync(
+    () => Future<void>.delayed(const Duration(milliseconds: 80)),
+  );
+  await tester.pump(const Duration(milliseconds: 120));
+}
+
+/// Percakapan contoh: pertanyaan perkiraan dan jawaban berisi tombol aksi Geo.
+AiAgentState _previewForecastState() {
+  final reading = _StaticDashboardRepository._readingFor(
+    TerraStatus.waspada,
+    _previewNow,
+    phase: 0,
+  );
+  final context = TerraSensorContext(
+    condition: DashboardCondition.waspada,
+    telemetry: reading,
+    dataAge: Duration.zero,
+    serverNow: _previewNow,
+    trend: [
+      TrendPoint(
+        timestamp: _previewNow.subtract(const Duration(minutes: 4)),
+        tilt: 4.1,
+        moisture: 58,
+      ),
+      TrendPoint(
+        timestamp: _previewNow.subtract(const Duration(minutes: 2)),
+        tilt: 4.9,
+        moisture: 61,
+      ),
+      TrendPoint(timestamp: _previewNow, tilt: 5.6, moisture: 64),
+    ],
+    weather: const TerraWeatherForecast(
+      coordinates: GeoCoordinates.semarangDefault,
+      maxRainChance6h: 80,
+      maxRainChance24h: 90,
+      rainMm6h: 12,
+      rainMm24h: 24,
+    ),
+  );
+  final reply = TerraLocalAdvisor.respondRich(
+    question: 'Perkiraan kondisi lereng hari ini',
+    context: context,
+  );
   return AiAgentState(
     messages: [
       AiChatMessage(
         id: 'u1',
         role: AiMessageRole.user,
-        text: 'Analisis kondisi lereng saat ini dan langkah mitigasi sekarang',
-        timestamp: _previewNow.subtract(const Duration(minutes: 1)),
+        text: 'Perkiraan kondisi lereng hari ini',
+        timestamp: _previewNow.subtract(const Duration(seconds: 20)),
         usedLiveContext: true,
       ),
       AiChatMessage(
         id: 'a1',
         role: AiMessageRole.assistant,
-        text:
-            '**Status resmi Node-01: WASPADA** (kemiringan 21,7°, lembap 62,5%). '
-            'Pantau retakan tanah, siapkan tas siaga, dan bersiap evakuasi bila '
-            'status naik ke **BAHAYA**.',
+        text: reply.text,
         timestamp: _previewNow,
-        source: AiReplySource.gemini,
         usedLiveContext: true,
+        actions: reply.actions,
       ),
     ],
   );

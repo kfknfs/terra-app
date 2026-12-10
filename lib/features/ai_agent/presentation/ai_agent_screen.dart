@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -12,19 +14,580 @@ import '../../dashboard/domain/dashboard_condition.dart';
 import '../../dashboard/domain/realtime_telemetry.dart';
 import '../../dashboard/presentation/dashboard_style.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
+import '../domain/geo_actions.dart';
+import '../domain/geo_motion_spec.dart';
 import '../domain/terra_ai_models.dart';
 import '../providers/ai_agent_providers.dart';
+import '../providers/geo_companion_providers.dart';
 import 'widgets/geo_mascot_avatar.dart';
+
+/// Membuka chat Geo sebagai sheet yang ditarik langsung oleh Geo dari dock.
+/// Aksi yang dipilih pada gelembung ditutup lebih dulu, lalu diteruskan ke
+/// [onActionSelected].
+Future<void> showGeoChatSheet(
+  BuildContext context, {
+  required AppUser user,
+  required ValueChanged<GeoAction> onActionSelected,
+  Offset? originCenter,
+}) {
+  final container = ProviderScope.containerOf(context, listen: false);
+  container.read(geoCompanionControllerProvider.notifier).setChatOpen(true);
+  final disableAnim = MediaQuery.disableAnimationsOf(context);
+  return Navigator.of(context, rootNavigator: true)
+      .push<void>(
+        _GeoPullChatRoute(
+          user: user,
+          onActionSelected: onActionSelected,
+          originCenter: originCenter,
+          disableAnimations: disableAnim,
+        ),
+      )
+      .whenComplete(() {
+        container
+            .read(geoCompanionControllerProvider.notifier)
+            .setChatOpen(false);
+      });
+}
+
+class _GeoPullChatRoute extends PopupRoute<void> {
+  _GeoPullChatRoute({
+    required this.user,
+    required this.onActionSelected,
+    required this.originCenter,
+    required this.disableAnimations,
+  });
+
+  final AppUser user;
+  final ValueChanged<GeoAction> onActionSelected;
+  final Offset? originCenter;
+  final bool disableAnimations;
+
+  @override
+  Color? get barrierColor => null;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => 'Tutup chat Geo';
+
+  @override
+  Duration get transitionDuration =>
+      disableAnimations ? Duration.zero : GeoMotionSpec.chatPullInDuration;
+
+  @override
+  Duration get reverseTransitionDuration =>
+      disableAnimations ? Duration.zero : GeoMotionSpec.chatPullOutDuration;
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    return _GeoPullChatOverlay(
+      animation: animation,
+      user: user,
+      originCenter: originCenter,
+      disableAnimations: disableAnimations,
+      onActionSelected: onActionSelected,
+    );
+  }
+}
+
+class _GeoPullChatOverlay extends ConsumerStatefulWidget {
+  const _GeoPullChatOverlay({
+    required this.animation,
+    required this.user,
+    required this.originCenter,
+    required this.disableAnimations,
+    required this.onActionSelected,
+  });
+
+  final Animation<double> animation;
+  final AppUser user;
+  final Offset? originCenter;
+  final bool disableAnimations;
+  final ValueChanged<GeoAction> onActionSelected;
+
+  @override
+  ConsumerState<_GeoPullChatOverlay> createState() =>
+      _GeoPullChatOverlayState();
+}
+
+class _GeoPullChatOverlayState extends ConsumerState<_GeoPullChatOverlay>
+    with SingleTickerProviderStateMixin {
+  final GlobalKey _sheetKey = GlobalKey();
+  final GlobalKey _headerGeoKey = GlobalKey();
+  late final ValueNotifier<double> _headerGeoOpacity;
+  late final AnimationController _dragReset;
+
+  double _dragOffset = 0;
+  double _dragResetFrom = 0;
+  double _closeBaseDrag = 0;
+  Offset? _headerLocalCenter;
+  Offset? _lastGeoPos;
+  double _lastGeoSize = GeoMotionSpec.dockSize;
+  double _lastGeoBlend = 1.0;
+  Offset? _closeStartPos;
+  double? _closeStartSize;
+  double? _closeStartBlend;
+
+  @override
+  void initState() {
+    super.initState();
+    final initialVisible =
+        widget.disableAnimations || widget.animation.value >= 0.999;
+    _headerGeoOpacity = ValueNotifier<double>(initialVisible ? 1.0 : 0.0);
+    _dragReset = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 200),
+    )..addListener(_onDragResetTick);
+    widget.animation.addListener(_syncHeaderOpacity);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _measureHeaderGeo());
+  }
+
+  @override
+  void dispose() {
+    widget.animation.removeListener(_syncHeaderOpacity);
+    _dragReset.dispose();
+    _headerGeoOpacity.dispose();
+    super.dispose();
+  }
+
+  void _onDragResetTick() {
+    if (!mounted) {
+      return;
+    }
+    final t = Curves.easeOutCubic.transform(_dragReset.value);
+    setState(() => _dragOffset = _dragResetFrom * (1.0 - t));
+  }
+
+  void _syncHeaderOpacity() {
+    final t = widget.animation.value.clamp(0.0, 1.0);
+    final showHeader = widget.disableAnimations || t >= 0.999;
+    final next = showHeader ? 1.0 : 0.0;
+    if (_headerGeoOpacity.value != next) {
+      _headerGeoOpacity.value = next;
+    }
+  }
+
+  void _measureHeaderGeo() {
+    if (!mounted) {
+      return;
+    }
+    final sheetBox = _sheetKey.currentContext?.findRenderObject();
+    final headerBox = _headerGeoKey.currentContext?.findRenderObject();
+    if (sheetBox is! RenderBox ||
+        headerBox is! RenderBox ||
+        !sheetBox.hasSize ||
+        !headerBox.hasSize) {
+      return;
+    }
+    final local = headerBox.localToGlobal(
+      headerBox.size.center(Offset.zero),
+      ancestor: sheetBox,
+    );
+    if (_headerLocalCenter != local) {
+      _headerLocalCenter = local;
+    }
+  }
+
+  void _dismissSheet() {
+    _measureHeaderGeo();
+    _closeBaseDrag = _dragOffset;
+    if (widget.animation.value < 0.999 && _lastGeoPos != null) {
+      _closeStartPos = _lastGeoPos;
+      _closeStartSize = _lastGeoSize;
+      _closeStartBlend = _lastGeoBlend;
+    } else {
+      _closeStartPos = null;
+      _closeStartSize = null;
+      _closeStartBlend = null;
+    }
+    _dragReset.stop();
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final (condition, isFault) = ref.watch(
+      dashboardViewModelProvider.select(
+        (s) => (s.condition, s.telemetry?.isSensorFault ?? false),
+      ),
+    );
+    final media = MediaQuery.of(context);
+    final screen = media.size;
+    final available =
+        screen.height - media.viewInsets.bottom - media.padding.top - 8;
+    final sheetHeight = math.min(screen.height * 0.78, available);
+    final disableAnim =
+        widget.disableAnimations || MediaQuery.disableAnimationsOf(context);
+
+    // Subtree chat dibungkus RepaintBoundary dan diteruskan sebagai child
+    // statis AnimatedBuilder agar isi chat tidak di-rebuild 60x per detik
+    // selama transisi buka/tutup.
+    final sheetContent = RepaintBoundary(
+      child: KeyedSubtree(
+        key: _sheetKey,
+        child: ClipRRect(
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(20)),
+          child: ColoredBox(
+            color: palette.surface,
+            child: Stack(
+              children: [
+                AiAgentScreen(
+                  user: widget.user,
+                  isSheet: true,
+                  headerGeoOpacityListenable: _headerGeoOpacity,
+                  headerGeoKey: _headerGeoKey,
+                  onClose: _dismissSheet,
+                  onActionSelected: (action) {
+                    _dismissSheet();
+                    widget.onActionSelected(action);
+                  },
+                ),
+                Positioned(
+                  top: 0,
+                  left: 44,
+                  right: 44,
+                  height: 28,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.translucent,
+                    onVerticalDragStart: (_) {
+                      if (_dragReset.isAnimating) {
+                        _dragReset.stop();
+                      }
+                    },
+                    onVerticalDragUpdate: (details) {
+                      setState(() {
+                        _dragOffset = math.max(
+                          0,
+                          _dragOffset + details.delta.dy,
+                        );
+                      });
+                    },
+                    onVerticalDragEnd: (details) {
+                      final velocity = details.velocity.pixelsPerSecond.dy;
+                      if (_dragOffset > 84 || velocity > 320) {
+                        _dismissSheet();
+                      } else if (_dragOffset > 0) {
+                        if (disableAnim) {
+                          setState(() => _dragOffset = 0);
+                        } else {
+                          _dragResetFrom = _dragOffset;
+                          _dragReset.forward(from: 0);
+                        }
+                      }
+                    },
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    return AnimatedBuilder(
+      animation: widget.animation,
+      child: sheetContent,
+      builder: (context, child) {
+        final t = disableAnim ? 1.0 : widget.animation.value.clamp(0.0, 1.0);
+        final animating = !disableAnim && t < 0.999;
+        final isReversing =
+            animating && widget.animation.status == AnimationStatus.reverse;
+
+        final bottomEdge = screen.height - media.viewInsets.bottom;
+        final sheetOpenTop = bottomEdge - sheetHeight;
+        final headerLocal = _headerLocalCenter ?? const Offset(35, 45);
+        final headerOpenPos = Offset(
+          headerLocal.dx,
+          sheetOpenTop + headerLocal.dy,
+        );
+        final dockPos = widget.originCenter ??
+            Offset(
+              screen.width -
+                  GeoMotionSpec.dockMargin -
+                  GeoMotionSpec.dockSize / 2,
+              screen.height * 0.56,
+            );
+        final handleX = screen.width / 2;
+        const pullClearance = 42.0;
+        final catchPos = Offset(handleX, bottomEdge - pullClearance);
+
+        double sheetDy;
+        double effectiveScrimAlpha;
+        var geoPos = dockPos;
+        var geoSize = GeoMotionSpec.dockSize;
+        var geoBlend = 1.0;
+        var tilt = 0.0;
+        var scaleX = 1.0;
+        var scaleY = 1.0;
+        var beamOpacity = 0.0;
+
+        if (!animating) {
+          sheetDy = _dragOffset;
+          final dragRatio =
+              (1.0 - _dragOffset / math.max(120.0, sheetHeight)).clamp(0.25, 1.0);
+          effectiveScrimAlpha = 0.48 * dragRatio;
+        } else if (isReversing) {
+          // Tutup cepat dalam 1 lengkungan tinggi yang bersih: sheet meluncur
+          // turun dari posisi drag terakhir sementara Geo melompat keluar
+          // melewati tepi atas sheet langsung balik ke dock.
+          final p = (1.0 - t).clamp(0.0, 1.0);
+          final dropU = Curves.easeInCubic.transform((p / 0.78).clamp(0.0, 1.0));
+          sheetDy = _closeBaseDrag + (sheetHeight - _closeBaseDrag) * dropU;
+          effectiveScrimAlpha =
+              0.48 * (1.0 - Curves.easeOut.transform(p)).clamp(0.0, 1.0);
+
+          final arcU = Curves.easeOutCubic.transform(p);
+          final startPos = _closeStartPos ??
+              Offset(
+                headerOpenPos.dx,
+                headerOpenPos.dy + _closeBaseDrag,
+              );
+          final startSize = _closeStartSize ?? 38.0;
+          final startBlend = _closeStartBlend ?? 0.0;
+          geoPos = GeoMarkGeometry.flightPoint(
+            startPos,
+            dockPos,
+            arcU,
+            bow: -0.26,
+          );
+          tilt = GeoMotionSpec.flightTilt(startPos, dockPos, arcU);
+          final hop = math.sin(arcU * math.pi);
+          scaleY = 1.0 + 0.05 * hop;
+          scaleX = 1.0 - 0.03 * hop;
+          geoSize = startSize + (GeoMotionSpec.dockSize - startSize) * arcU;
+          geoBlend = startBlend + (1.0 - startBlend) * arcU;
+        } else {
+          // Buka organik 4 ketukan kontinyu (C1-smooth tanpa patah kecepatan):
+          // [0..0.24] meluncur ke pegangan -> [0.24..0.32] squash cengkeram ->
+          // [0.32..0.82] tarik sheet kurva-S -> [0.82..1.00] hinggap halus di header.
+          effectiveScrimAlpha = 0.48 * Curves.easeOut.transform(t);
+          if (t <= 0.24) {
+            sheetDy = sheetHeight;
+            final u = Curves.easeInOutCubic.transform(t / 0.24);
+            geoPos = GeoMarkGeometry.flightPoint(
+              dockPos,
+              catchPos,
+              u,
+              bow: -0.18,
+            );
+            tilt = GeoMotionSpec.flightTilt(dockPos, catchPos, u);
+            geoSize = GeoMotionSpec.dockSize;
+            geoBlend = 1.0;
+          } else if (t <= 0.32) {
+            final grabU = ((t - 0.24) / 0.08).clamp(0.0, 1.0);
+            final peek = 10.0 * Curves.easeIn.transform(grabU);
+            sheetDy = sheetHeight - peek;
+            geoPos = Offset(handleX, bottomEdge - pullClearance - peek);
+            final squash = math.sin(grabU * math.pi);
+            scaleY = 1.0 - 0.11 * squash;
+            scaleX = 1.0 + 0.08 * squash;
+            beamOpacity = Curves.easeOut.transform(grabU) * 0.50;
+            geoSize = GeoMotionSpec.dockSize;
+            geoBlend = 1.0;
+          } else if (t <= 0.82) {
+            final liftU = ((t - 0.32) / 0.50).clamp(0.0, 1.0);
+            final sheetT = Curves.easeInOutCubic.transform(liftU);
+            sheetDy = (sheetHeight - 10.0) * (1.0 - sheetT);
+            final sheetTop = sheetOpenTop + sheetDy;
+            geoPos = Offset(handleX, sheetTop - pullClearance);
+            final pullEnergy = math.sin(liftU * math.pi);
+            beamOpacity = (0.50 * (1.0 - liftU) + 0.90 * pullEnergy)
+                .clamp(0.0, 1.0);
+            tilt = math.sin(liftU * math.pi * 2) * 0.04;
+            scaleY = 1.0 + 0.07 * pullEnergy;
+            scaleX = 1.0 - 0.04 * pullEnergy;
+            geoSize =
+                GeoMotionSpec.dockSize -
+                10.0 * Curves.easeInOut.transform(liftU);
+            geoBlend = 1.0;
+          } else {
+            sheetDy = 0;
+            final u = Curves.easeInOutCubic.transform(
+              ((t - 0.82) / 0.18).clamp(0.0, 1.0),
+            );
+            final fromPull = Offset(handleX, sheetOpenTop - pullClearance);
+            geoPos = GeoMarkGeometry.flightPoint(
+              fromPull,
+              headerOpenPos,
+              u,
+              bow: -0.14,
+            );
+            tilt = GeoMotionSpec.flightTilt(fromPull, headerOpenPos, u);
+            if (u > 0.65) {
+              final settle = GeoMotionSpec.landingSettle((u - 0.65) / 0.35);
+              scaleX = settle.scaleX;
+              scaleY = settle.scaleY;
+            }
+            geoSize = 56.0 - 18.0 * u;
+            geoBlend = 1.0 - u;
+          }
+          _lastGeoPos = geoPos;
+          _lastGeoSize = geoSize;
+          _lastGeoBlend = geoBlend;
+        }
+
+        final liveSheetTop = sheetOpenTop + sheetDy;
+
+        return Material(
+          type: MaterialType.transparency,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: _dismissSheet,
+                child: ColoredBox(
+                  color: Colors.black.withValues(alpha: effectiveScrimAlpha),
+                ),
+              ),
+              Padding(
+                padding: EdgeInsets.only(bottom: media.viewInsets.bottom),
+                child: Align(
+                  alignment: Alignment.bottomCenter,
+                  child: Transform.translate(
+                    offset: Offset(0, sheetDy),
+                    child: SizedBox(height: sheetHeight, child: child),
+                  ),
+                ),
+              ),
+              if (animating && beamOpacity > 0.02)
+                IgnorePointer(
+                  child: CustomPaint(
+                    painter: _GeoLiftBeamPainter(
+                      from: Offset(geoPos.dx, geoPos.dy + geoSize * 0.28),
+                      to: Offset(handleX, liveSheetTop + 10),
+                      color: condition.accent(palette),
+                      opacity: beamOpacity,
+                    ),
+                  ),
+                ),
+              if (animating)
+                Positioned(
+                  left: geoPos.dx - geoSize / 2,
+                  top: geoPos.dy - geoSize / 2,
+                  width: geoSize,
+                  height: geoSize,
+                  child: IgnorePointer(
+                    child: RepaintBoundary(
+                      child: Transform.rotate(
+                        angle: tilt,
+                        child: Transform.scale(
+                          scaleX: scaleX,
+                          scaleY: scaleY,
+                          child: GeoMascotAvatar(
+                            condition: condition,
+                            isSensorFault: isFault,
+                            size: geoSize,
+                            showFloatingShadow: false,
+                            floatingScaleBlend: geoBlend,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _GeoLiftBeamPainter extends CustomPainter {
+  const _GeoLiftBeamPainter({
+    required this.from,
+    required this.to,
+    required this.color,
+    required this.opacity,
+  });
+
+  final Offset from;
+  final Offset to;
+  final Color color;
+  final double opacity;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final dy = to.dy - from.dy;
+    if (dy <= 4) {
+      return;
+    }
+    final beamRect = Rect.fromPoints(
+      Offset(from.dx - 24, from.dy),
+      Offset(to.dx + 24, to.dy),
+    );
+    final glow = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 2.8
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          color.withValues(alpha: 0.72 * opacity),
+          color.withValues(alpha: 0.24 * opacity),
+        ],
+      ).createShader(beamRect);
+    for (final spread in [-15.0, 0.0, 15.0]) {
+      final path = Path()
+        ..moveTo(from.dx + spread * 0.28, from.dy)
+        ..quadraticBezierTo(
+          from.dx + spread,
+          (from.dy + to.dy) / 2,
+          to.dx + spread * 0.92,
+          to.dy,
+        );
+      canvas.drawPath(path, glow);
+    }
+    final pad = Paint()
+      ..style = PaintingStyle.fill
+      ..color = color.withValues(alpha: 0.26 * opacity);
+    canvas.drawOval(
+      Rect.fromCenter(center: to, width: 56, height: 10),
+      pad,
+    );
+  }
+
+  @override
+  bool shouldRepaint(_GeoLiftBeamPainter old) =>
+      old.from != from ||
+      old.to != to ||
+      old.color != color ||
+      old.opacity != opacity;
+}
 
 /// Tab Asisten AI TERRA (Geo) ber-layout konsol analis lapangan:
 /// 1 bar header Geo ringkas + ruang chat lega dengan gelembung percakapan
 /// hangat + starter prompts hanya di awal percakapan + pemformatan balasan
 /// terstruktur.
 class AiAgentScreen extends ConsumerStatefulWidget {
-  const AiAgentScreen({super.key, required this.user, this.onOpenAbout});
+  const AiAgentScreen({
+    super.key,
+    required this.user,
+    this.onOpenAbout,
+    this.isSheet = false,
+    this.headerGeoOpacityListenable,
+    this.headerGeoKey,
+    this.onClose,
+    this.onActionSelected,
+  });
 
   final AppUser user;
   final VoidCallback? onOpenAbout;
+
+  /// Tampil sebagai isi sheet chat melayang: ada pegangan tarik dan tombol tutup.
+  final bool isSheet;
+  final ValueListenable<double>? headerGeoOpacityListenable;
+  final GlobalKey? headerGeoKey;
+  final VoidCallback? onClose;
+  final ValueChanged<GeoAction>? onActionSelected;
 
   @override
   ConsumerState<AiAgentScreen> createState() => _AiAgentScreenState();
@@ -32,10 +595,10 @@ class AiAgentScreen extends ConsumerStatefulWidget {
 
 class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
   static const List<String> _quickPrompts = [
+    'Perkiraan kondisi hari ini',
     'Analisis kondisi saat ini',
+    'Tur fitur TERRA',
     'Langkah mitigasi sekarang',
-    'Ringkas riwayat 24 jam',
-    'Jelaskan ambang sensor',
   ];
 
   final TextEditingController _inputController = TextEditingController();
@@ -54,6 +617,9 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
       _draftRestoredBanner = true;
     }
     _inputController.addListener(_onDraftChanged);
+    if (ref.read(aiAgentControllerProvider).messages.length > 1) {
+      _scrollToBottomSoon(jump: true);
+    }
   }
 
   @override
@@ -83,16 +649,22 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
     });
   }
 
-  void _scrollToBottomSoon() {
+  void _scrollToBottomSoon({bool jump = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !_scrollController.hasClients) {
         return;
       }
-      _scrollController.animateTo(
-        _scrollController.position.maxScrollExtent,
-        duration: TerraMotion.duration(context, TerraMotion.medium),
-        curve: TerraMotion.curveOut,
-      );
+      final target = _scrollController.position.maxScrollExtent;
+      final duration = TerraMotion.duration(context, TerraMotion.medium);
+      if (jump || duration <= Duration.zero) {
+        _scrollController.jumpTo(target);
+      } else {
+        _scrollController.animateTo(
+          target,
+          duration: duration,
+          curve: TerraMotion.curveOut,
+        );
+      }
     });
   }
 
@@ -147,14 +719,35 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
     return ColoredBox(
       color: palette.background,
       child: SafeArea(
+        top: !widget.isSheet,
         bottom: false,
         child: Column(
           children: [
+            if (widget.isSheet)
+              ColoredBox(
+                color: palette.surface,
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 10, bottom: 2),
+                  child: Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: palette.line,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
             _GeoConsoleHeader(
               condition: condition,
               telemetry: telemetry,
               includeLiveContext: aiState.includeLiveContext,
               isCloudConfigured: gateway.isCloudConfigured,
+              headerGeoOpacityListenable: widget.headerGeoOpacityListenable,
+              headerGeoKey: widget.headerGeoKey,
+              onClose: widget.isSheet ? widget.onClose : null,
               onToggleContext: () => ref
                   .read(aiAgentControllerProvider.notifier)
                   .toggleIncludeLiveContext(),
@@ -196,6 +789,7 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
                         condition: condition,
                         isSensorFault: isSensorFault,
                         isWelcome: aiState.messages[i].id == 'welcome',
+                        onActionSelected: widget.onActionSelected,
                       ),
                     ),
                   ],
@@ -411,14 +1005,20 @@ class _GeoConsoleHeader extends StatelessWidget {
     required this.isCloudConfigured,
     required this.onToggleContext,
     required this.onReset,
+    this.headerGeoOpacityListenable,
+    this.headerGeoKey,
+    this.onClose,
   });
 
   final DashboardCondition condition;
   final RealtimeTelemetry? telemetry;
   final bool includeLiveContext;
   final bool isCloudConfigured;
+  final ValueListenable<double>? headerGeoOpacityListenable;
+  final GlobalKey? headerGeoKey;
   final VoidCallback onToggleContext;
   final VoidCallback onReset;
+  final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
@@ -445,10 +1045,31 @@ class _GeoConsoleHeader extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(16, 10, 6, 8),
             child: Row(
               children: [
-                GeoMascotAvatar(
-                  condition: condition,
-                  isSensorFault: isSensorFault,
-                  size: 38,
+                KeyedSubtree(
+                  key: headerGeoKey,
+                  child: headerGeoOpacityListenable == null
+                      ? GeoMascotAvatar(
+                          condition: condition,
+                          isSensorFault: isSensorFault,
+                          size: 38,
+                        )
+                      : ValueListenableBuilder<double>(
+                          valueListenable: headerGeoOpacityListenable!,
+                          builder: (context, opacity, child) {
+                            if (opacity >= 0.999) {
+                              return child!;
+                            }
+                            return Opacity(
+                              opacity: opacity.clamp(0.0, 1.0),
+                              child: child,
+                            );
+                          },
+                          child: GeoMascotAvatar(
+                            condition: condition,
+                            isSensorFault: isSensorFault,
+                            size: 38,
+                          ),
+                        ),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -521,6 +1142,20 @@ class _GeoConsoleHeader extends StatelessWidget {
                     minHeight: 44,
                   ),
                 ),
+                if (onClose != null)
+                  IconButton(
+                    onPressed: onClose,
+                    tooltip: 'Tutup chat Geo',
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 20,
+                      color: palette.textMuted,
+                    ),
+                    constraints: const BoxConstraints(
+                      minWidth: 44,
+                      minHeight: 44,
+                    ),
+                  ),
               ],
             ),
           ),
@@ -635,6 +1270,7 @@ class _ChatBubble extends StatelessWidget {
     required this.condition,
     required this.isSensorFault,
     required this.isWelcome,
+    this.onActionSelected,
   });
 
   final AiChatMessage message;
@@ -642,6 +1278,7 @@ class _ChatBubble extends StatelessWidget {
   final DashboardCondition condition;
   final bool isSensorFault;
   final bool isWelcome;
+  final ValueChanged<GeoAction>? onActionSelected;
 
   @override
   Widget build(BuildContext context) {
@@ -708,6 +1345,23 @@ class _ChatBubble extends StatelessWidget {
               )
             else
               _FormattedDispatchText(text: message.text, palette: palette),
+            if (!isUser && message.actions.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final action in message.actions)
+                    _GeoActionChip(
+                      action: action,
+                      palette: palette,
+                      onTap: onActionSelected == null
+                          ? null
+                          : () => onActionSelected!(action),
+                    ),
+                ],
+              ),
+            ],
             const SizedBox(height: 5),
             Text(
               metaLabel,
@@ -729,12 +1383,15 @@ class _ChatBubble extends StatelessWidget {
     }
 
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.end,
       children: [
-        GeoMascotAvatar(
-          condition: condition,
-          isSensorFault: isSensorFault,
-          size: 30,
+        Padding(
+          padding: const EdgeInsets.only(bottom: 2),
+          child: GeoMascotAvatar(
+            condition: condition,
+            isSensorFault: isSensorFault,
+            size: 30,
+          ),
         ),
         const SizedBox(width: 8),
         Flexible(child: bubble),
@@ -840,6 +1497,50 @@ class _LoadingBubble extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Tombol aksi Geo di bawah gelembung balasan, mis. Tunjukkan di layar.
+class _GeoActionChip extends StatelessWidget {
+  const _GeoActionChip({
+    required this.action,
+    required this.palette,
+    required this.onTap,
+  });
+
+  final GeoAction action;
+  final TerraPalette palette;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return TerraTapScale(
+      enabled: onTap != null,
+      child: OutlinedButton.icon(
+        onPressed: onTap,
+        icon: Icon(
+          action.isTour ? Icons.route_rounded : Icons.ads_click_rounded,
+          size: 16,
+        ),
+        label: Text(
+          action.label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TerraTypography.caption(
+            palette.accent,
+            size: 12,
+          ).copyWith(fontWeight: FontWeight.w600),
+        ),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(0, 40),
+          foregroundColor: palette.accent,
+          backgroundColor: palette.surface,
+          side: BorderSide(color: palette.accent.withValues(alpha: 0.45)),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        ),
+      ),
     );
   }
 }

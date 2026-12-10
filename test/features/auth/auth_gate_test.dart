@@ -149,7 +149,12 @@ void main() {
     expect(find.text('Keluar'), findsOneWidget);
     await tester.tap(find.text('Keluar'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 300));
+
+    expect(find.text('Keluar dari TERRA?'), findsOneWidget);
+    await tester.tap(find.text('Keluar Sekarang'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
 
     expect(find.text('Masuk dengan Google'), findsOneWidget);
   });

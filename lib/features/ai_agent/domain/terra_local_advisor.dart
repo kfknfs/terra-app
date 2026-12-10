@@ -2,14 +2,240 @@ import '../../../core/config/threshold_config.dart';
 import '../../../core/utils/number_format.dart';
 import '../../dashboard/domain/realtime_telemetry.dart';
 import '../../dashboard/domain/terra_status.dart';
+import 'geo_actions.dart';
 import 'terra_ai_models.dart';
 import 'terra_ai_prompt.dart';
+
+/// Balasan penasihat lokal beserta tombol aksi Geo yang menyertainya.
+class TerraLocalReply {
+  const TerraLocalReply({required this.text, this.actions = const []});
+
+  final String text;
+  final List<GeoAction> actions;
+}
 
 /// Penasihat lokal berbasis data sensor langsung & panduan mitigasi longsor.
 ///
 /// Dipakai saat kunci Gemini API belum disuntikkan, perangkat offline, atau
 /// permintaan ke cloud gagal agar Asisten TERRA tetap selalu bisa menjawab.
 abstract final class TerraLocalAdvisor {
+  static final RegExp _tourPattern = RegExp(
+    r'\btur\b|panduan fitur|keliling aplikasi|kenalan fitur',
+  );
+  static final RegExp _guideVerb = RegExp(
+    r'di ?mana|tunjuk|arahkan|letak|perlihatkan|ajari|ajarin|'
+    r'(bagaimana|gimana) cara|cara (mengekspor|ekspor|ganti|mengganti|'
+    r'mengaktifkan|aktifkan|menyalakan|mematikan|tes|menguji|membaca)',
+  );
+
+  static const List<(List<String>, GeoTargetId)> _guideKeywords = [
+    (['klinometer', 'penampang', 'retakan'], GeoTargetId.dashboardClinometer),
+    (['grafik', 'seismograf', 'tren'], GeoTargetId.dashboardTrendChart),
+    (['ekspor', 'csv', 'unduh riwayat'], GeoTargetId.historyExportCsv),
+    (['filter'], GeoTargetId.historyFilter),
+    (['tema', 'mode gelap', 'mode terang'], GeoTargetId.aboutThemeToggle),
+    (
+      ['overlay', 'izin', 'pop-up', 'popup', 'latar', 'tes alarm'],
+      GeoTargetId.aboutBackgroundMonitor,
+    ),
+    (['suara'], GeoTargetId.aboutWarningSound),
+    (['tim ', 'anggota', 'pengembang'], GeoTargetId.aboutTeamInfo),
+    (['data sensor', 'matriks', 'angka sensor'], GeoTargetId.dashboardMetrics),
+  ];
+
+  static bool _isTourRequest(String lower) => _tourPattern.hasMatch(lower);
+
+  static GeoTargetId? _guideTarget(String lower) {
+    if (!_guideVerb.hasMatch(lower)) {
+      return null;
+    }
+    for (final (words, target) in _guideKeywords) {
+      for (final word in words) {
+        if (lower.contains(word)) {
+          return target;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// Pertanyaan perkiraan atau cuaca butuh data prakiraan hujan.
+  static bool needsWeatherForecast(String question) {
+    final lower = question.trim().toLowerCase();
+    if (!isTopicRelevantToTerra(lower)) {
+      return false;
+    }
+    return _isForecastQuestion(lower);
+  }
+
+  static bool _isForecastQuestion(String lower) {
+    return lower.contains('perkiraan') ||
+        lower.contains('prakiraan') ||
+        lower.contains('prediksi') ||
+        lower.contains('ramalan') ||
+        lower.contains('cuaca') ||
+        lower.contains('besok') ||
+        lower.contains('hari ini') ||
+        lower.contains('nanti malam') ||
+        lower.contains('akan longsor');
+  }
+
+  /// Seperti [respond], tetapi juga menyertakan tombol aksi Geo untuk tur
+  /// fitur, petunjuk letak fitur, dan perkiraan kondisi lereng.
+  static TerraLocalReply respondRich({
+    required String question,
+    required TerraSensorContext context,
+  }) {
+    final trimmed = question.trim();
+    if (!isTopicRelevantToTerra(trimmed)) {
+      return TerraLocalReply(
+        text: respond(question: trimmed, context: context),
+      );
+    }
+    final lower = trimmed.toLowerCase();
+
+    if (_isTourRequest(lower)) {
+      return TerraLocalReply(
+        text:
+            'Siap, kita keliling aplikasi lewat tur 4 langkah: klinometer, '
+            'data sensor, grafik tren, lalu pemantauan latar. Ketuk tombol di '
+            'bawah, aku yang menunjukkan.',
+        actions: const [GeoAction.tourStart],
+      );
+    }
+
+    final target = _guideTarget(lower);
+    if (target != null) {
+      final action = GeoAction.forTarget(target);
+      return TerraLocalReply(
+        text: '${action.calloutTitle}: ${action.calloutBody}\n\nKetuk tombol '
+            'di bawah, aku tunjukkan posisinya di layar.',
+        actions: [action],
+      );
+    }
+
+    if (_isForecastQuestion(lower)) {
+      return _buildForecastAnalysis(context);
+    }
+
+    return TerraLocalReply(text: respond(question: trimmed, context: context));
+  }
+
+  static TerraLocalReply _buildForecastAnalysis(TerraSensorContext context) {
+    final condition = context.condition;
+    final t = context.telemetry;
+    final forecast = context.weather;
+    final analysis = context.analyzeTrend();
+    final recent = context.recentHistory24h();
+
+    final rainLine = forecast != null
+        ? forecast.summaryLine
+        : 'Prakiraan hujan belum tersedia (offline atau izin lokasi ditolak).';
+
+    if (!condition.isLive || t == null || t.isSensorFault) {
+      return TerraLocalReply(
+        text:
+            '**Perkiraan hari ini belum bisa dinilai**\n\n'
+            'Data live Node-01 sedang tidak valid (${condition.heroTitle}), '
+            'jadi lereng tidak boleh dianggap aman.\n\n'
+            '$rainLine\n\n'
+            'Periksa listrik dan Wi-Fi ESP32, lalu tanya lagi setelah data '
+            'masuk. Alarm utama TERRA dan arahan BPBD tetap jadi acuan.',
+        actions: [GeoAction.forTarget(GeoTargetId.dashboardClinometer)],
+      );
+    }
+
+    var bahayaCount = 0;
+    var waspadaCount = 0;
+    for (final entry in recent) {
+      if (entry.statusBaru == TerraStatus.bahaya) {
+        bahayaCount++;
+      } else if (entry.statusBaru == TerraStatus.waspada) {
+        waspadaCount++;
+      }
+    }
+
+    final status = condition.status;
+    var score = 0;
+    if (analysis.isAvailable) {
+      if (analysis.tiltDirection == TrendDirection.naik) {
+        score++;
+      }
+      if (analysis.moistureDirection == TrendDirection.naik) {
+        score++;
+      }
+      final margin = analysis.marginToWaspada;
+      if (margin != null && margin >= 0 && margin < 1.5) {
+        score++;
+      }
+    }
+    if ((t.moisture ?? 0) >= ThresholdConfig.moistureBahaya) {
+      score++;
+    }
+    if (forecast != null && forecast.hasRainRisk) {
+      score += forecast.rainIntensityLabel == 'lebat' ? 2 : 1;
+    }
+    if (bahayaCount > 0) {
+      score++;
+    }
+
+    final String outlook;
+    if (status == TerraStatus.bahaya) {
+      outlook = 'Tinggi (status BAHAYA sedang aktif)';
+    } else if (status == TerraStatus.waspada) {
+      outlook = score >= 2
+          ? 'Tinggi (WASPADA dengan tanda memburuk)'
+          : 'Perlu pantauan (WASPADA aktif)';
+    } else if (score >= 3) {
+      outlook = 'Tinggi (AMAN saat ini, tetapi beberapa tanda menekan lereng)';
+    } else if (score >= 1) {
+      outlook = 'Perlu pantauan';
+    } else {
+      outlook = 'Rendah';
+    }
+
+    final buffer = StringBuffer()
+      ..writeln('**Perkiraan kondisi lereng hari ini**')
+      ..writeln()
+      ..writeln(
+        'Sekarang: ${_shortStatusHeadline(context)}. '
+        '${_formatTelemetrySnapshot(t)}',
+      );
+    if (analysis.isAvailable) {
+      buffer.writeln(
+        'Tren ${formatDurationId(analysis.span)} terakhir: sudut '
+        '${TerraTrendAnalysis.directionLabel(analysis.tiltDirection)}, '
+        'kelembapan tanah '
+        '${TerraTrendAnalysis.directionLabel(analysis.moistureDirection)}. '
+        'Sisa ke WASPADA ${formatAngle(analysis.marginToWaspada)}, '
+        'ke BAHAYA ${formatAngle(analysis.marginToBahaya)}.',
+      );
+    } else {
+      buffer.writeln('Tren sensor belum cukup panjang untuk dibaca.');
+    }
+    buffer
+      ..writeln(
+        'Riwayat 24 jam: ${recent.length} perubahan '
+        '(BAHAYA ${bahayaCount}x, WASPADA ${waspadaCount}x).',
+      )
+      ..writeln(rainLine)
+      ..writeln()
+      ..writeln('Prospek risiko: **$outlook**')
+      ..writeln()
+      ..write(
+        'Ini estimasi dari data sensor dan cuaca, bukan prediksi pasti. '
+        'Alarm utama TERRA, sirene alat, dan arahan BPBD tetap penentu '
+        'evakuasi.',
+      );
+
+    final actions = <GeoAction>[
+      GeoAction.forTarget(GeoTargetId.dashboardTrendChart),
+      GeoAction.forTarget(GeoTargetId.dashboardClinometer),
+      if (!outlook.startsWith('Rendah'))
+        GeoAction.forTarget(GeoTargetId.aboutBackgroundMonitor),
+    ];
+    return TerraLocalReply(text: buffer.toString(), actions: actions);
+  }
   static String respond({
     required String question,
     required TerraSensorContext context,

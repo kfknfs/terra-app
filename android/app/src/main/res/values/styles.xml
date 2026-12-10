@@ -15,4 +15,9 @@
     <style name="NormalTheme" parent="@android:style/Theme.Light.NoTitleBar">
         <item name="android:windowBackground">@color/terra_splash_light</item>
     </style>
+    <style name="TerraEmergencyTheme" parent="@android:style/Theme.NoTitleBar.Fullscreen">
+        <item name="android:windowBackground">#080E1C</item>
+        <item name="android:statusBarColor">#080E1C</item>
+        <item name="android:navigationBarColor">#080E1C</item>
+    </style>
 </resources>

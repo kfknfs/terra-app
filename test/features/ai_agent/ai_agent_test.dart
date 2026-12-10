@@ -204,6 +204,42 @@ void main() {
     );
   });
 
+  test('GeoMascotAvatar.animatedAssetFor memetakan ke 4 aset WebP animasi', () {
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.aman), 'assets/animations/geo_aman.webp');
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.waspada), 'assets/animations/geo_waspada.webp');
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.bahaya), 'assets/animations/geo_bahaya.webp');
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.menungguData), 'assets/animations/geo_idle.webp');
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.dataUsang), 'assets/animations/geo_idle.webp');
+    expect(GeoMascotAvatar.animatedAssetFor(DashboardCondition.koneksiTerputus), 'assets/animations/geo_idle.webp');
+    expect(
+      GeoMascotAvatar.animatedAssetFor(DashboardCondition.aman, isSensorFault: true),
+      'assets/animations/geo_waspada.webp',
+    );
+  });
+
+  testWidgets('GeoMascotAvatar merender override Animated WebP dengan bayangan tanpa overflow', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          theme: AppTheme.dark,
+          home: const Scaffold(
+            body: Center(
+              child: GeoMascotAvatar(
+                condition: DashboardCondition.aman,
+                size: 66,
+                showFloatingShadow: true,
+                assetOverride: 'assets/animations/geo_aman.webp',
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(find.byType(GeoMascotAvatar), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('AiAgentScreen merender di tema Gelap/Terang 360x640, kirim pesan, toggle konteks, dan fallback error', (tester) async {
     tester.view.physicalSize = const Size(720, 1280);
     tester.view.devicePixelRatio = 2.0;

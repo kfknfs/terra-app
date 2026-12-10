@@ -1,3 +1,4 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,8 +7,12 @@ import '../../dashboard/providers/dashboard_providers.dart';
 import '../../history/providers/history_providers.dart';
 import '../data/gemini_terra_ai_gateway.dart';
 import '../domain/ai_draft_storage.dart';
+import '../domain/geo_motion_spec.dart';
+import '../domain/geo_weather.dart';
 import '../domain/terra_ai_gateway.dart';
 import '../domain/terra_ai_models.dart';
+import '../domain/terra_local_advisor.dart';
+import 'geo_companion_providers.dart';
 
 /// Penyimpanan draf pesan Asisten AI. `main()` menggantinya dengan
 /// [SharedPreferencesAiDraftStorage].
@@ -15,12 +20,30 @@ final aiDraftStorageProvider = Provider<AiDraftStorage>((ref) {
   return InMemoryAiDraftStorage();
 });
 
+/// Token Firebase Auth pengguna aktif untuk proxy AI. `null` bila belum masuk.
+Future<String?> _firebaseIdToken() async {
+  try {
+    return await FirebaseAuth.instance.currentUser?.getIdToken();
+  } on Object catch (error) {
+    debugPrint('TERRA AI: gagal mengambil token Firebase: $error');
+    return null;
+  }
+}
+
 /// Gateway AI aktif. Dapat di-override saat pengujian widget/unit.
 final terraAiGatewayProvider = Provider<TerraAiGateway>((ref) {
   return GeminiTerraAiGateway(
     apiKey: AppConfig.geminiApiKey,
     model: AppConfig.geminiModel,
+    proxyUrl: AppConfig.aiProxyUrl,
+    authTokenProvider: AppConfig.hasAiProxyUrl ? _firebaseIdToken : null,
   );
+});
+
+/// Gateway prakiraan hujan. Default tidak menyentuh jaringan; `main()` menggantinya
+/// dengan [OpenMeteoWeatherGateway] pada build non-mock.
+final terraWeatherGatewayProvider = Provider<TerraWeatherGateway>((ref) {
+  return const NoopTerraWeatherGateway();
 });
 
 /// State percakapan pada tab Asisten TERRA.
@@ -140,13 +163,14 @@ class AiAgentController extends Notifier<AiAgentState> {
     final historyList =
         ref.read(historyEntriesProvider).asData?.value ?? const [];
 
-    final sensorContext = state.includeLiveContext
+    var sensorContext = state.includeLiveContext
         ? TerraSensorContext(
             condition: dashboardState.condition,
             telemetry: dashboardState.telemetry,
             dataAge: dashboardState.dataAge,
             serverNow: dashboardState.serverNow,
             history: historyList,
+            trend: dashboardState.trend,
           )
         : TerraSensorContext.empty(serverNow: dashboardState.serverNow);
 
@@ -171,6 +195,26 @@ class AiAgentController extends Notifier<AiAgentState> {
       lastQuestion: question,
     );
 
+    final companion = ref.read(geoCompanionControllerProvider.notifier);
+    companion.setMood(GeoCompanionMood.thinking);
+
+    if (TerraLocalAdvisor.needsWeatherForecast(question)) {
+      companion.whisper('Cek cuaca GPS...');
+      TerraWeatherForecast? forecast;
+      try {
+        forecast = await ref.read(terraWeatherGatewayProvider).fetchForecast();
+      } on Object catch (error) {
+        debugPrint('TERRA AI: prakiraan cuaca gagal: $error');
+      }
+      if (_disposed) {
+        return;
+      }
+      companion.clearWhisper();
+      if (forecast != null) {
+        sensorContext = sensorContext.copyWith(weather: forecast);
+      }
+    }
+
     final reply = await gateway.ask(
       question: question,
       context: sensorContext,
@@ -180,6 +224,7 @@ class AiAgentController extends Notifier<AiAgentState> {
     if (_disposed) {
       return;
     }
+    companion.setMood(GeoCompanionMood.idle);
 
     final replyTime = clock();
     final updatedMessages = <AiChatMessage>[
@@ -191,6 +236,7 @@ class AiAgentController extends Notifier<AiAgentState> {
         timestamp: replyTime,
         source: reply.source,
         usedLiveContext: state.includeLiveContext,
+        actions: reply.actions,
       ),
     ];
 

@@ -1,16 +1,24 @@
 package com.aphelion.terra
 
+import android.Manifest
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import androidx.core.content.pm.PackageInfoCompat
@@ -19,11 +27,13 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterActivity() {
 
     private var monitorChannel: MethodChannel? = null
     private var pendingEmergencyAlarm: Map<String, Any?>? = null
+    private var pendingLocationResult: MethodChannel.Result? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -42,6 +52,7 @@ class MainActivity : FlutterActivity() {
         // Flutter menangani notifikasi status saat aplikasi kembali ke depan.
         TerraMonitorService.cancelStatusAlerts(this)
         TerraEmergencyOverlay.dismiss(this)
+        TerraEmergencyActivity.finishIfShowing()
     }
 
     override fun onPause() {
@@ -109,18 +120,48 @@ class MainActivity : FlutterActivity() {
                     result.success(openNotificationSettings())
                 }
 
+                "openMiuiAutostartSettings" -> {
+                    result.success(openMiuiAutostartSettings())
+                }
+
+                "openMiuiPopupPermissionSettings" -> {
+                    result.success(openMiuiPopupPermissionSettings())
+                }
+
+                "setMiuiPermissionConfirmed" -> {
+                    val key = call.argument<String>("key")
+                    val confirmed = call.argument<Boolean>("confirmed") ?: false
+                    when (key) {
+                        "autostart" -> TerraMonitorService.setMiuiAutostartConfirmed(this, confirmed)
+                        "popup" -> TerraMonitorService.setMiuiPopupConfirmed(this, confirmed)
+                    }
+                    result.success(true)
+                }
+
+                "acknowledgeActiveDanger" -> {
+                    TerraMonitorService.acknowledgeActiveDanger(applicationContext)
+                    result.success(true)
+                }
+
+                "acknowledgeActiveWarning" -> {
+                    TerraMonitorService.acknowledgeActiveWarning(applicationContext)
+                    result.success(true)
+                }
+
                 "scheduleTestOverlayAlarm" -> {
                     val delaySeconds = (call.argument<Int>("delaySeconds") ?: 5).coerceIn(1, 30)
-                    if (!TerraEmergencyOverlay.canDrawOverlays(this)) {
-                        result.success(false)
-                    } else {
-                        TerraEmergencyOverlay.scheduleSimulation(applicationContext, delaySeconds)
-                        result.success(true)
-                    }
+                    val status = call.argument<String>("status") ?: "BAHAYA"
+                    TerraMonitorService.scheduleTestEmergencyAlarm(
+                        applicationContext,
+                        delaySeconds,
+                        status,
+                    )
+                    result.success(true)
                 }
 
                 "dismissEmergencyOverlay" -> {
                     TerraEmergencyOverlay.dismiss(this)
+                    TerraEmergencyActivity.finishIfShowing()
                     result.success(true)
                 }
 
@@ -147,6 +188,28 @@ class MainActivity : FlutterActivity() {
             }
         }
 
+        val locationChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, LOCATION_CHANNEL_NAME)
+        locationChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "hasLocationPermission" -> result.success(hasAnyLocationPermission())
+                "getCurrentCoordinates" -> {
+                    val requestPermission = call.argument<Boolean>("requestPermission") ?: false
+                    handleCoordinatesRequest(requestPermission, result)
+                }
+                "openMapsNavigation" -> {
+                    val lat = call.argument<Double>("latitude")
+                    val lng = call.argument<Double>("longitude")
+                    val label = call.argument<String>("label") ?: "TERRA Node-01"
+                    if (lat == null || lng == null) {
+                        result.success(false)
+                    } else {
+                        result.success(openExternalMaps(lat, lng, label))
+                    }
+                }
+                else -> result.notImplemented()
+            }
+        }
+
         val shareChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, FILE_SHARE_CHANNEL_NAME)
         shareChannel.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -159,6 +222,147 @@ class MainActivity : FlutterActivity() {
                 else -> result.notImplemented()
             }
         }
+    }
+
+    private fun hasAnyLocationPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_FINE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        val coarse = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+        return fine || coarse
+    }
+
+    private fun handleCoordinatesRequest(requestPermission: Boolean, result: MethodChannel.Result) {
+        if (hasAnyLocationPermission()) {
+            readCoordinates(result)
+            return
+        }
+        if (!requestPermission) {
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        if (pendingLocationResult != null) {
+            result.success(mapOf("status" to "denied"))
+            return
+        }
+        pendingLocationResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(
+                Manifest.permission.ACCESS_FINE_LOCATION,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ),
+            REQ_COARSE_LOCATION,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != REQ_COARSE_LOCATION) {
+            return
+        }
+        val pending = pendingLocationResult ?: return
+        pendingLocationResult = null
+        val granted = grantResults.any { it == PackageManager.PERMISSION_GRANTED }
+        if (granted) {
+            readCoordinates(pending)
+        } else {
+            pending.success(mapOf("status" to "denied"))
+        }
+    }
+
+    @Suppress("MissingPermission")
+    private fun readCoordinates(result: MethodChannel.Result) {
+        val manager = getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+        if (manager == null) {
+            result.success(mapOf("status" to "unavailable"))
+            return
+        }
+        val providers = buildList {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(LocationManager.FUSED_PROVIDER)
+            add(LocationManager.GPS_PROVIDER)
+            add(LocationManager.NETWORK_PROVIDER)
+            add(LocationManager.PASSIVE_PROVIDER)
+        }
+        var best: Location? = null
+        for (provider in providers) {
+            val candidate = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: continue
+            if (best == null || candidate.time > best.time) {
+                best = candidate
+            }
+        }
+        val freshLimitMs = 2L * 60L * 1000L
+        val fresh = best != null && System.currentTimeMillis() - best.time <= freshLimitMs
+        if (fresh) {
+            result.success(locationMap(best))
+            return
+        }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            result.success(if (best != null) locationMap(best) else mapOf("status" to "unavailable"))
+            return
+        }
+        val provider = providers.firstOrNull { runCatching { manager.isProviderEnabled(it) }.getOrDefault(false) }
+        if (provider == null) {
+            result.success(if (best != null) locationMap(best) else mapOf("status" to "unavailable"))
+            return
+        }
+        val replied = AtomicBoolean(false)
+        val fallback = best
+        val reply = { location: Location? ->
+            if (replied.compareAndSet(false, true)) {
+                val chosen = location ?: fallback
+                result.success(if (chosen != null) locationMap(chosen) else mapOf("status" to "unavailable"))
+            }
+        }
+        val timeout = android.os.Handler(mainLooper)
+        timeout.postDelayed({ reply(null) }, LOCATION_TIMEOUT_MS)
+        runCatching {
+            manager.getCurrentLocation(provider, null, mainExecutor) { location ->
+                timeout.removeCallbacksAndMessages(null)
+                reply(location)
+            }
+        }.onFailure {
+            timeout.removeCallbacksAndMessages(null)
+            reply(null)
+        }
+    }
+
+    private fun locationMap(location: Location): Map<String, Any?> {
+        return mapOf(
+            "status" to "ok",
+            "latitude" to location.latitude,
+            "longitude" to location.longitude,
+            "accuracy" to location.accuracy.toDouble(),
+            "provider" to (location.provider ?: "unknown"),
+        )
+    }
+
+    private fun openExternalMaps(lat: Double, lng: Double, label: String): Boolean {
+        val encoded = Uri.encode(label)
+        val geoIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("geo:$lat,$lng?q=$lat,$lng($encoded)"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(geoIntent)) {
+            return true
+        }
+        val webIntent = Intent(
+            Intent.ACTION_VIEW,
+            Uri.parse("https://www.google.com/maps/search/?api=1&query=$lat,$lng"),
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startIntentSafely(webIntent)
     }
 
     private fun handleEmergencyIntent(intent: Intent?) {
@@ -178,8 +382,13 @@ class MainActivity : FlutterActivity() {
         }
 
         applyEmergencyLockScreenFlags(true)
-        pendingEmergencyAlarm = payload
-        monitorChannel?.invokeMethod("onEmergencyAlarm", payload)
+        val channel = monitorChannel
+        if (channel != null) {
+            pendingEmergencyAlarm = null
+            channel.invokeMethod("onEmergencyAlarm", payload)
+        } else {
+            pendingEmergencyAlarm = payload
+        }
     }
 
     private fun applyEmergencyLockScreenFlags(enable: Boolean) {
@@ -231,6 +440,31 @@ class MainActivity : FlutterActivity() {
             true
         }
 
+        val miuiDevice = isMiuiDevice()
+        val autoStartOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_AUTO_START) else null
+        val bgStartOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_BACKGROUND_START_ACTIVITY) else null
+        val lockScreenOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_SHOW_WHEN_LOCKED) else null
+
+        val miuiAutostartAutoDetected = autoStartOp != null
+        val miuiAutostartGranted = if (!miuiDevice) {
+            true
+        } else {
+            autoStartOp ?: TerraMonitorService.isMiuiAutostartConfirmed(this)
+        }
+
+        val miuiPopupAutoDetected = bgStartOp != null || lockScreenOp != null
+        val miuiPopupPermissionGranted = if (!miuiDevice) {
+            true
+        } else if (bgStartOp != null && lockScreenOp != null) {
+            bgStartOp && lockScreenOp
+        } else if (bgStartOp != null) {
+            bgStartOp
+        } else if (lockScreenOp != null) {
+            lockScreenOp
+        } else {
+            TerraMonitorService.isMiuiPopupConfirmed(this)
+        }
+
         return mapOf(
             "isSupported" to true,
             "isRunning" to TerraMonitorService.isRunning,
@@ -240,7 +474,99 @@ class MainActivity : FlutterActivity() {
             "fullScreenIntentEnabled" to fullScreenIntentEnabled,
             "ignoringBatteryOptimizations" to ignoringBattery,
             "androidSdkInt" to Build.VERSION.SDK_INT,
+            "isMiuiDevice" to miuiDevice,
+            "miuiAutostartGranted" to miuiAutostartGranted,
+            "miuiPopupPermissionGranted" to miuiPopupPermissionGranted,
+            "miuiAutostartAutoDetected" to miuiAutostartAutoDetected,
+            "miuiPopupAutoDetected" to miuiPopupAutoDetected,
         )
+    }
+
+    /**
+     * Memeriksa AppOps khusus Xiaomi/MIUI/HyperOS untuk paket aplikasi ini sendiri:
+     * - 10008: Mulai Otomatis (OP_AUTO_START)
+     * - 10020: Tampilkan di Layar kunci (OP_SHOW_WHEN_LOCKED)
+     * - 10021: Tampilkan jendela pop-up di latar belakang (OP_BACKGROUND_START_ACTIVITY)
+     *
+     * Mengembalikan `true` jika MODE_ALLOWED, `false` jika MODE_IGNORED/ERRORED,
+     * atau `null` bila ROM tidak mengekspos op tersebut (fallback konfirmasi manual).
+     */
+    private fun checkMiuiAppOp(opCode: Int): Boolean? {
+        return runCatching {
+            val ops = getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return null
+            val method = AppOpsManager::class.java.getMethod(
+                "checkOpNoThrow",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java,
+            )
+            val mode = method.invoke(ops, opCode, Process.myUid(), packageName) as? Int ?: return null
+            when (mode) {
+                AppOpsManager.MODE_ALLOWED -> true
+                AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> false
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun isMiuiDevice(): Boolean {
+        val brand = Build.BRAND?.lowercase().orEmpty()
+        val manufacturer = Build.MANUFACTURER?.lowercase().orEmpty()
+        if (brand in MIUI_BRANDS || manufacturer in MIUI_BRANDS) {
+            return true
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    "com.miui.securitycenter",
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo("com.miui.securitycenter", 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun openMiuiAutostartSettings(): Boolean {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                ),
+            ),
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (startIntentSafely(candidate)) {
+                return true
+            }
+        }
+        return openAppDetailsSettings()
+    }
+
+    private fun openMiuiPopupPermissionSettings(): Boolean {
+        val permEditor = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            putExtra("extra_pkgname", packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(permEditor)) {
+            return true
+        }
+        val legacyEditor = Intent().apply {
+            setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity",
+                ),
+            )
+            putExtra("extra_pkgname", packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startIntentSafely(legacyEditor) || openAppDetailsSettings()
     }
 
     private fun openOverlaySettings(): Boolean {
@@ -328,6 +654,13 @@ class MainActivity : FlutterActivity() {
         if (bundle.containsKey("vibration_delta")) {
             map["vibration_delta"] = bundle.getDouble("vibration_delta")
         }
+        if (bundle.containsKey("air_temp")) map["air_temp"] = bundle.getDouble("air_temp")
+        if (bundle.containsKey("air_humidity")) {
+            map["air_humidity"] = bundle.getDouble("air_humidity")
+        }
+        if (bundle.containsKey("gps_lat")) map["gps_lat"] = bundle.getDouble("gps_lat")
+        if (bundle.containsKey("gps_lng")) map["gps_lng"] = bundle.getDouble("gps_lng")
+        if (bundle.containsKey("gps_sats")) map["gps_sats"] = bundle.getInt("gps_sats")
         if (bundle.containsKey("led_blue")) map["led_blue"] = bundle.getInt("led_blue")
         if (bundle.containsKey("led_yellow")) map["led_yellow"] = bundle.getInt("led_yellow")
         if (bundle.containsKey("led_red")) map["led_red"] = bundle.getInt("led_red")
@@ -351,11 +684,11 @@ class MainActivity : FlutterActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
             mapOf(
-                "versionName" to (info.versionName ?: "1.3.0"),
+                "versionName" to (info.versionName ?: "1.7.0"),
                 "buildNumber" to PackageInfoCompat.getLongVersionCode(info).toInt(),
             )
         }.getOrElse {
-            mapOf("versionName" to "1.3.0", "buildNumber" to 5)
+            mapOf("versionName" to "1.7.0", "buildNumber" to 9)
         }
     }
 
@@ -511,5 +844,12 @@ class MainActivity : FlutterActivity() {
         private const val CHANNEL_NAME = "com.aphelion.terra/background_monitor"
         private const val UPDATER_CHANNEL_NAME = "com.aphelion.terra/app_updater"
         private const val FILE_SHARE_CHANNEL_NAME = "com.aphelion.terra/file_share"
+        private const val LOCATION_CHANNEL_NAME = "com.aphelion.terra/device_location"
+        private const val REQ_COARSE_LOCATION = 4102
+        private const val LOCATION_TIMEOUT_MS = 4000L
+        private const val MIUI_OP_AUTO_START = 10008
+        private const val MIUI_OP_SHOW_WHEN_LOCKED = 10020
+        private const val MIUI_OP_BACKGROUND_START_ACTIVITY = 10021
+        private val MIUI_BRANDS = setOf("xiaomi", "redmi", "poco", "blackshark")
     }
 }

@@ -32,6 +32,8 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   int fullScreenSettingsCalls = 0;
   int batterySettingsCalls = 0;
   int notificationSettingsCalls = 0;
+  int miuiAutostartCalls = 0;
+  int miuiPopupCalls = 0;
 
   @override
   BackgroundMonitorStatus get initialStatus => _status;
@@ -78,6 +80,12 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> clearLockScreenFlags() async {}
 
   @override
+  Future<void> acknowledgeActiveDanger() async {}
+
+  @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async {
     overlaySettingsCalls++;
   }
@@ -98,7 +106,32 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => true;
+  Future<void> openMiuiAutostartSettings() async {
+    miuiAutostartCalls++;
+  }
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {
+    miuiPopupCalls++;
+  }
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {
+    if (key == 'autostart') {
+      _status = _status.copyWith(miuiAutostartGranted: confirmed);
+    } else if (key == 'popup') {
+      _status = _status.copyWith(miuiPopupPermissionGranted: confirmed);
+    }
+  }
+
+  @override
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async => true;
 
   @override
   Future<void> dismissEmergencyOverlay() async {}
@@ -153,6 +186,14 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
 
+    // Berpindah ke sub-tab Alarm & Izin.
+    expect(find.text('Pengaturan'), findsOneWidget);
+    expect(find.text('Alarm & Izin'), findsOneWidget);
+    expect(find.text('Informasi'), findsOneWidget);
+    await tester.tap(find.text('Alarm & Izin'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Suara Peringatan'), findsOneWidget);
     expect(find.text('Pemantauan Latar Belakang'), findsOneWidget);
     expect(find.text('Perlu Izin'), findsOneWidget);
     expect(find.text('Notifikasi Android'), findsOneWidget);
@@ -166,17 +207,29 @@ void main() {
     await tester.pump();
     expect(bgGateway.overlaySettingsCalls, 1);
 
-    await tester.ensureVisible(find.byType(Switch).first);
+    // Switch pertama adalah Suara Peringatan, switch kedua adalah Pemantauan Latar.
+    final monitorSwitch = find.byType(Switch).at(1);
+    await tester.ensureVisible(monitorSwitch);
     await tester.pump();
-    await tester.tap(find.byType(Switch).first);
+    await tester.tap(monitorSwitch);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 30));
     expect(bgGateway.stopCalls, 1);
     expect(find.text('Nonaktif'), findsOneWidget);
 
+    // Tombol Keluar memunculkan dialog konfirmasi dengan aksi spesifik.
     await tester.scrollUntilVisible(find.text('Keluar'), -200);
     await tester.tap(find.text('Keluar'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(find.text('Keluar dari TERRA?'), findsOneWidget);
+    await tester.tap(find.text('Tetap Masuk'));
+    await tester.pumpAndSettle();
+    expect(bgGateway.stopCalls, 1);
+
+    await tester.tap(find.text('Keluar'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Keluar Sekarang'));
+    await tester.pumpAndSettle();
     expect(bgGateway.stopCalls, 2);
   });
 
@@ -226,6 +279,11 @@ void main() {
     await tester.pump(const Duration(milliseconds: 30));
     expect(find.text('Terbaru'), findsOneWidget);
 
+    // Pindah ke sub-tab Informasi untuk memeriksa perangkat & dossier.
+    await tester.tap(find.text('Informasi'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('DHT22'), findsOneWidget);
+
     // Buka sheet Catatan Rilis dan perluas riwayat rilis.
     await tester.scrollUntilVisible(find.text('Catatan Rilis'), 200);
     await tester.tap(find.text('Catatan Rilis'));
@@ -263,4 +321,153 @@ void main() {
     expect(find.text('Hardware / Liaison'), findsOneWidget);
     expect(find.text('Flutter Mobile / Liaison'), findsOneWidget);
   });
+
+  testWidgets(
+    'tab Alarm & Izin menampilkan centang MIUI bertahap (1/2) tanpa overflow di 360dp',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = dashboardTestNow;
+      final dashRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: now),
+      );
+      final authRepo = MockAuthRepository(
+        initialUser: MockAuthRepository.mockUser,
+      );
+      final partialGateway = _TestBackgroundMonitorGateway(
+        const BackgroundMonitorStatus(
+          isSupported: true,
+          isRunning: true,
+          monitorEnabled: true,
+          notificationsEnabled: true,
+          overlayEnabled: true,
+          fullScreenIntentEnabled: true,
+          ignoringBatteryOptimizations: true,
+          androidSdkInt: 31,
+          isMiuiDevice: true,
+          miuiAutostartGranted: true,
+          miuiPopupPermissionGranted: false,
+          miuiAutostartAutoDetected: true,
+          miuiPopupAutoDetected: true,
+        ),
+      );
+
+      addTearDown(() {
+        dashRepo.dispose();
+        authRepo.dispose();
+        partialGateway.dispose();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            dashboardRepositoryProvider.overrideWithValue(dashRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            clockProvider.overrideWithValue(() => now),
+            backgroundMonitorGatewayProvider.overrideWithValue(partialGateway),
+            alarmSoundGatewayProvider.overrideWithValue(
+              const NoopAlarmSoundGateway(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const Scaffold(
+              body: AboutScreen(user: MockAuthRepository.mockUser),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.tap(find.text('Alarm & Izin'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Izin Tambahan Xiaomi / MIUI'), findsOneWidget);
+      expect(find.text('1/2'), findsOneWidget);
+      expect(find.text('Mulai Otomatis'), findsOneWidget);
+      expect(find.text('Pop-Up & Layar Kunci'), findsOneWidget);
+      expect(find.byIcon(Icons.check_circle_rounded), findsOneWidget);
+      expect(find.byIcon(Icons.radio_button_unchecked_rounded), findsOneWidget);
+      expect(find.text('Atur'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+
+      await tester.ensureVisible(find.text('Atur'));
+      await tester.pump();
+      await tester.tap(find.text('Atur'));
+      await tester.pump();
+      expect(partialGateway.miuiPopupCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'tab Alarm & Izin otomatis menyembunyikan kartu MIUI setelah kedua izin aktif (2/2)',
+    (tester) async {
+      tester.view.physicalSize = const Size(360, 760);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      final now = dashboardTestNow;
+      final dashRepo = FakeDashboardRepository(
+        telemetry: telemetryFor(TerraStatus.aman, at: now),
+      );
+      final authRepo = MockAuthRepository(
+        initialUser: MockAuthRepository.mockUser,
+      );
+      final completeGateway = _TestBackgroundMonitorGateway(
+        const BackgroundMonitorStatus(
+          isSupported: true,
+          isRunning: true,
+          monitorEnabled: true,
+          notificationsEnabled: true,
+          overlayEnabled: true,
+          fullScreenIntentEnabled: true,
+          ignoringBatteryOptimizations: true,
+          androidSdkInt: 31,
+          isMiuiDevice: true,
+          miuiAutostartGranted: true,
+          miuiPopupPermissionGranted: true,
+          miuiAutostartAutoDetected: true,
+          miuiPopupAutoDetected: true,
+        ),
+      );
+
+      addTearDown(() {
+        dashRepo.dispose();
+        authRepo.dispose();
+        completeGateway.dispose();
+      });
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            dashboardRepositoryProvider.overrideWithValue(dashRepo),
+            authRepositoryProvider.overrideWithValue(authRepo),
+            clockProvider.overrideWithValue(() => now),
+            backgroundMonitorGatewayProvider.overrideWithValue(completeGateway),
+            alarmSoundGatewayProvider.overrideWithValue(
+              const NoopAlarmSoundGateway(),
+            ),
+          ],
+          child: MaterialApp(
+            theme: AppTheme.light,
+            home: const Scaffold(
+              body: AboutScreen(user: MockAuthRepository.mockUser),
+            ),
+          ),
+        ),
+      );
+
+      await tester.pump();
+      await tester.tap(find.text('Alarm & Izin'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Izin Tambahan Xiaomi / MIUI'), findsNothing);
+      expect(find.text('5/5 izin sistem aktif'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

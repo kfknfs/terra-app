@@ -71,6 +71,12 @@ class _Issue19BgGateway implements BackgroundMonitorGateway {
   Future<void> clearLockScreenFlags() async {}
 
   @override
+  Future<void> acknowledgeActiveDanger() async {}
+
+  @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async => overlaySettingsCalls++;
 
   @override
@@ -83,7 +89,22 @@ class _Issue19BgGateway implements BackgroundMonitorGateway {
   Future<void> openNotificationSettings() async {}
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async {
+  Future<void> openMiuiAutostartSettings() async {}
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {}
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {}
+
+  @override
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async {
     scheduleCalls++;
     scheduledDelaySeconds = delaySeconds;
     return true;

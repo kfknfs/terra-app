@@ -51,6 +51,10 @@ class RealtimeTelemetry {
     this.vibrationDelta,
     this.airTemp,
     this.airHumidity,
+    this.gpsLat,
+    this.gpsLng,
+    this.gpsSats,
+    this.gpsValid,
     this.legacyVibration,
     this.ledBlue,
     this.ledYellow,
@@ -82,6 +86,12 @@ class RealtimeTelemetry {
   /// Suhu udara (°C) dan kelembapan udara (% RH) dari sensor DHT22.
   final double? airTemp;
   final double? airHumidity;
+
+  /// Koordinat GPS real-time kiriman ESP32 (`/realtime/gps_lat`, `gps_lng`).
+  final double? gpsLat;
+  final double? gpsLng;
+  final int? gpsSats;
+  final bool? gpsValid;
 
   /// Cadangan read-only untuk field lama `vibration` (0/1 atau g).
   final double? legacyVibration;
@@ -118,6 +128,17 @@ class RealtimeTelemetry {
       vibrationDelta: _asDouble(map['vibration_delta']),
       airTemp: _asDouble(map['air_temp']),
       airHumidity: _asDouble(map['air_humidity']),
+      gpsLat:
+          _asDouble(map['gps_lat']) ??
+          _asDouble(map['lat']) ??
+          _asDouble(map['latitude']),
+      gpsLng:
+          _asDouble(map['gps_lng']) ??
+          _asDouble(map['lng']) ??
+          _asDouble(map['lon']) ??
+          _asDouble(map['longitude']),
+      gpsSats: _asInt(map['gps_sats']) ?? _asInt(map['satellites']),
+      gpsValid: _asBool(map['gps_valid']),
       legacyVibration: _asDouble(map['vibration']),
       ledBlue: _asFlag(map['led_blue']),
       ledYellow: _asFlag(map['led_yellow']),
@@ -131,6 +152,19 @@ class RealtimeTelemetry {
 
   /// Apakah node melaporkan kondisi gangguan sensor.
   bool get isSensorFault => (sensorFault ?? false) || isFaultStatus;
+
+  /// Benar apabila ESP32 mengirim koordinat GPS real-time yang sah (bukan 0,0).
+  bool get hasValidGps {
+    final lat = gpsLat;
+    final lng = gpsLng;
+    if (lat == null || lng == null || gpsValid == false) {
+      return false;
+    }
+    if (lat.abs() > 90 || lng.abs() > 180) {
+      return false;
+    }
+    return lat != 0 || lng != 0;
+  }
 
   /// Data dianggap valid jika status dikenal dan timestamp menunjukkan
   /// pembacaan nyata. Timestamp null atau 0 berarti node belum membaca.
@@ -239,6 +273,10 @@ class RealtimeTelemetry {
       'vibration_delta': vibrationDelta,
       'air_temp': airTemp,
       'air_humidity': airHumidity,
+      if (gpsLat != null) 'gps_lat': gpsLat,
+      if (gpsLng != null) 'gps_lng': gpsLng,
+      if (gpsSats != null) 'gps_sats': gpsSats,
+      if (gpsValid != null) 'gps_valid': gpsValid,
       'led_blue': ledBlue,
       'led_yellow': ledYellow,
       'led_red': ledRed,

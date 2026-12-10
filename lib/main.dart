@@ -7,7 +7,9 @@ import 'core/bootstrap/app_bootstrap.dart';
 import 'core/config/app_config.dart';
 import 'core/theme/theme_mode_provider.dart';
 import 'features/ai_agent/domain/ai_draft_storage.dart';
+import 'features/ai_agent/data/open_meteo_weather_gateway.dart';
 import 'features/ai_agent/providers/ai_agent_providers.dart';
+import 'features/ai_agent/providers/geo_companion_providers.dart';
 import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
@@ -20,6 +22,7 @@ Future<void> main() async {
   ThemeModeStorage themeModeStorage = InMemoryThemeModeStorage();
   WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
   AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
+  GeoDockStorage geoDockStorage = InMemoryGeoDockStorage();
   BackgroundSetupPromptStorage bgPromptStorage =
       InMemoryBackgroundSetupPromptStorage();
 
@@ -28,6 +31,7 @@ Future<void> main() async {
     themeModeStorage = SharedPreferencesThemeModeStorage(preferences);
     warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
     aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
+    geoDockStorage = SharedPreferencesGeoDockStorage(preferences);
     bgPromptStorage = SharedPreferencesBackgroundSetupPromptStorage(preferences);
   } on Object catch (error) {
     debugPrint('TERRA: gagal memuat preferensi lokal: $error');
@@ -55,6 +59,13 @@ Future<void> main() async {
         themeModeStorageProvider.overrideWithValue(themeModeStorage),
         warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
         aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
+        geoDockStorageProvider.overrideWithValue(geoDockStorage),
+        if (!AppConfig.useMock)
+          terraWeatherGatewayProvider.overrideWithValue(
+            OpenMeteoWeatherGateway(
+              locationGateway: AndroidDeviceLocationGateway(),
+            ),
+          ),
         backgroundSetupPromptStorageProvider.overrideWithValue(bgPromptStorage),
         localNotificationGatewayProvider.overrideWithValue(notificationGateway),
         backgroundMonitorGatewayProvider.overrideWithValue(

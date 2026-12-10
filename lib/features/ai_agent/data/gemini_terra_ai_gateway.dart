@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../domain/geo_actions.dart';
 import '../domain/terra_ai_gateway.dart';
 import '../domain/terra_ai_models.dart';
 import '../domain/terra_ai_prompt.dart';
@@ -17,26 +18,40 @@ typedef GeminiPostCallback =
       String body,
     );
 
+/// Penyedia token Firebase Auth untuk proxy AI. Mengembalikan `null` bila
+/// pengguna belum masuk.
+typedef AiAuthTokenProvider = Future<String?> Function();
+
 /// Gateway Gemini REST API (`generateContent`) tanpa ketergantungan paket baru.
 ///
-/// Jika kunci tidak disuntikkan via `--dart-define=GEMINI_API_KEY=...`,
-/// topik berada di luar pagar keselamatan TERRA, atau panggilan jaringan gagal,
-/// gateway otomatis beralih dengan aman ke [TerraLocalAdvisor].
+/// Bila [proxyUrl] diisi (lewat `--dart-define=TERRA_AI_PROXY_URL=...`), semua
+/// permintaan dikirim ke proxy bersama token Firebase Auth sehingga kunci
+/// Gemini tidak perlu berada di dalam APK. Tanpa proxy, kunci langsung dipakai
+/// bila ada (`--dart-define=GEMINI_API_KEY=...`).
+///
+/// Jika tidak ada keduanya, topik berada di luar pagar keselamatan TERRA, atau
+/// panggilan jaringan gagal, gateway otomatis beralih dengan aman ke
+/// [TerraLocalAdvisor].
 class GeminiTerraAiGateway implements TerraAiGateway {
   GeminiTerraAiGateway({
     required String apiKey,
     this.model = 'gemini-2.5-flash',
     this.timeout = const Duration(seconds: 15),
     this.postOverride,
-  }) : _apiKey = apiKey.trim();
+    String proxyUrl = '',
+    this.authTokenProvider,
+  }) : _apiKey = apiKey.trim(),
+       _proxyUrl = proxyUrl.trim();
 
   final String _apiKey;
+  final String _proxyUrl;
   final String model;
   final Duration timeout;
   final GeminiPostCallback? postOverride;
+  final AiAuthTokenProvider? authTokenProvider;
 
   @override
-  bool get isCloudConfigured => _apiKey.isNotEmpty;
+  bool get isCloudConfigured => _proxyUrl.isNotEmpty || _apiKey.isNotEmpty;
 
   @override
   Future<TerraAiReply> ask({
@@ -45,24 +60,16 @@ class GeminiTerraAiGateway implements TerraAiGateway {
     required List<AiChatMessage> recentMessages,
   }) async {
     final trimmed = question.trim();
-    if (!isTopicRelevantToTerra(trimmed)) {
-      return TerraAiReply(
-        text: TerraLocalAdvisor.respond(question: trimmed, context: context),
-        source: AiReplySource.localFallback,
-      );
+    if (!isTopicRelevantToTerra(trimmed) || !isCloudConfigured) {
+      return _localReply(trimmed, context);
     }
 
-    if (!isCloudConfigured) {
-      return TerraAiReply(
-        text: TerraLocalAdvisor.respond(question: trimmed, context: context),
-        source: AiReplySource.localFallback,
-      );
-    }
-
-    final uri = Uri.https(
-      'generativelanguage.googleapis.com',
-      '/v1beta/models/$model:generateContent',
-    );
+    final uri = _proxyUrl.isNotEmpty
+        ? Uri.parse(_proxyUrl)
+        : Uri.https(
+            'generativelanguage.googleapis.com',
+            '/v1beta/models/$model:generateContent',
+          );
     final payload = _buildPayload(
       question: trimmed,
       context: context,
@@ -70,19 +77,32 @@ class GeminiTerraAiGateway implements TerraAiGateway {
     );
 
     try {
+      final headers = <String, String>{
+        'Content-Type': 'application/json; charset=utf-8',
+      };
+      if (_proxyUrl.isNotEmpty) {
+        final token = await authTokenProvider?.call();
+        if (token != null && token.isNotEmpty) {
+          headers['Authorization'] = 'Bearer $token';
+        }
+      } else {
+        headers['x-goog-api-key'] = _apiKey;
+      }
       final response = await _postJson(
         uri,
-        headers: <String, String>{
-          'Content-Type': 'application/json; charset=utf-8',
-          'x-goog-api-key': _apiKey,
-        },
+        headers: headers,
         body: jsonEncode(payload),
       );
 
       if (response.statusCode >= 200 && response.statusCode < 300) {
         final extracted = _extractReplyText(response.body);
         if (extracted != null && extracted.isNotEmpty) {
-          return TerraAiReply(text: extracted, source: AiReplySource.gemini);
+          final parsed = parseGeoActionTags(extracted);
+          return TerraAiReply(
+            text: parsed.text,
+            source: AiReplySource.gemini,
+            actions: parsed.actions,
+          );
         }
       }
 
@@ -95,11 +115,28 @@ class GeminiTerraAiGateway implements TerraAiGateway {
       );
     }
 
-    return TerraAiReply(
-      text: TerraLocalAdvisor.respond(question: trimmed, context: context),
-      source: AiReplySource.localFallback,
+    return _localReply(
+      trimmed,
+      context,
       fallbackNotice:
           'Koneksi ke layanan Gemini sedang tidak tersedia. Menampilkan analisis lokal dari data sensor terakhir.',
+    );
+  }
+
+  TerraAiReply _localReply(
+    String question,
+    TerraSensorContext context, {
+    String? fallbackNotice,
+  }) {
+    final rich = TerraLocalAdvisor.respondRich(
+      question: question,
+      context: context,
+    );
+    return TerraAiReply(
+      text: rich.text,
+      source: AiReplySource.localFallback,
+      fallbackNotice: fallbackNotice,
+      actions: rich.actions,
     );
   }
 

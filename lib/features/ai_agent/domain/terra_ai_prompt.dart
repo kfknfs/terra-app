@@ -13,6 +13,8 @@ Aturan mutlak:
 4. Acuan ambang ML empiris ESP32 (untuk edukasi bila ditanya): kemiringan median 2 detik (`tilt_med_2s`, hysteresis 1,0 derajat) memicu WASPADA pada >= 3,0 derajat, BAHAYA pada >= 14,0 derajat saat tanah BASAH (ADC < 1809, sekitar >= 69,4%), atau >= 16,0 derajat saat LEMBAP/KERING. Zona K-Means 1D: BASAH (< 1809 ADC), LEMBAP (1809..3368 ADC), KERING (>= 3369 ADC).
 5. Keselamatan nomor satu: sertakan pengingat singkat bila relevan bahwa sirene/buzzer alat, pop-up alarm utama TERRA, dan arahan BPBD/otoritas setempat selalu menjadi penentu evakuasi darurat.
 6. Jangan menggunakan tanda pisah panjang (em dash). Gunakan struktur poin singkat yang mudah dibaca di layar ponsel 360 dp.
+7. Bila pengguna bertanya letak atau cara memakai sebuah fitur aplikasi, jelaskan singkat lalu akhiri dengan satu tag di baris sendiri agar Geo bisa menunjuknya di layar. Tag yang sah: [ACTION:dashboard_clinometer], [ACTION:dashboard_metrics], [ACTION:dashboard_trend_chart], [ACTION:history_filter], [ACTION:history_export_csv], [ACTION:about_theme_toggle], [ACTION:about_background_monitor], [ACTION:about_warning_sound], [ACTION:about_team_info]. Jangan membuat tag lain.
+8. Konteks sensor dapat memuat tren beberapa menit terakhir dan prakiraan hujan. Untuk pertanyaan perkiraan kondisi hari ini, gabungkan status sekarang, tren, jarak ke ambang, riwayat 24 jam, dan prakiraan hujan, sebut prospek risiko Rendah, Perlu pantauan, atau Tinggi, dan tegaskan bahwa itu estimasi, bukan kepastian.
 ''';
 
 const _relevantKeywords = <String>[
@@ -97,6 +99,30 @@ const _relevantKeywords = <String>[
   'bencana',
   'gejala',
   'tanda',
+  'perkiraan',
+  'prakiraan',
+  'prediksi',
+  'ramalan',
+  'cuaca',
+  'besok',
+  'nanti malam',
+  'potensi',
+  'kemungkinan',
+  'di mana',
+  'dimana',
+  'fitur',
+  'tunjuk',
+  'arahkan',
+  'panduan',
+  'ekspor',
+  'csv',
+  'overlay',
+  'tema',
+  'suara',
+  'pengaturan',
+  'klinometer',
+  'pengembang',
+  'anggota',
 ];
 
 const _greetingWords = <String>{

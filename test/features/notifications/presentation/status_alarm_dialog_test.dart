@@ -669,8 +669,13 @@ void main() {
 
           expect(tester.takeException(), isNull);
           expect(find.text('Status BAHAYA'), findsOneWidget);
+          expect(find.text('Kadar Air'), findsOneWidget);
           expect(find.text('Saya Mengerti'), findsOneWidget);
           expect(find.text('Buka Dashboard'), findsOneWidget);
+          expect(
+            find.textContaining('Tutup setelah memastikan kondisi aman'),
+            findsOneWidget,
+          );
         }
       }
     },
