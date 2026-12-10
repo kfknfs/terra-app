@@ -16,7 +16,6 @@ import '../../ai_agent/domain/geo_actions.dart';
 import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
-import '../../dashboard/providers/location_providers.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/presentation/background_readiness_widgets.dart';
 import '../../notifications/providers/notification_providers.dart';
@@ -575,7 +574,6 @@ class _SettingsTabBody extends StatelessWidget {
               key: themeAnchorKey,
               child: _AppearanceRow(themeMode: themeMode),
             ),
-            const _DashboardLocationCardRow(),
             _AppUpdateSection(state: updateState),
           ],
         ),
@@ -955,85 +953,6 @@ class _AppearanceRow extends ConsumerWidget {
                   selected: themeMode == ThemeMode.system,
                 ),
               ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _DashboardLocationCardRow extends ConsumerWidget {
-  const _DashboardLocationCardRow();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final palette = TerraPalette.of(context);
-    final colors = palette.dashboard;
-    final visible = ref.watch(dashboardLocationCardVisibleProvider);
-
-    return Padding(
-      padding: const EdgeInsets.all(14),
-      child: Row(
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 4,
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  children: [
-                    Text(
-                      'Peta Lokasi di Beranda',
-                      style: TerraTypography.bodyStrong(
-                        palette.textPrimary,
-                        size: 13.5,
-                      ),
-                    ),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: visible ? colors.safeSoft : palette.surfaceAlt,
-                        borderRadius: BorderRadius.circular(5),
-                      ),
-                      child: Text(
-                        visible ? 'Tampil' : 'Sembunyi',
-                        maxLines: 1,
-                        style: TerraTypography.monoLabel(
-                          visible ? palette.safeText : palette.textMuted,
-                          size: 10,
-                          weight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                Text(
-                  visible
-                      ? 'Kartu lokasi GPS Node-01 dan peta mini tampil di Beranda.'
-                      : 'Kartu peta disembunyikan agar tampilan Beranda lebih ringkas.',
-                  style: TerraTypography.caption(palette.textMuted, size: 11.5),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          Semantics(
-            label: 'Tampilkan peta lokasi di Beranda',
-            toggled: visible,
-            child: Switch.adaptive(
-              value: visible,
-              onChanged: (value) => unawaited(
-                ref
-                    .read(dashboardLocationCardVisibleProvider.notifier)
-                    .setVisible(value),
-              ),
             ),
           ),
         ],

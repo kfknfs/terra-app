@@ -320,13 +320,6 @@ class TerraMonitorService : Service() {
         val vibDelta = (snapshot.child("vibration_delta").value as? Number)?.toDouble()
         val airTemp = (snapshot.child("air_temp").value as? Number)?.toDouble()
         val airHumidity = (snapshot.child("air_humidity").value as? Number)?.toDouble()
-        val gpsLat = (snapshot.child("gps_lat").value as? Number)?.toDouble()
-            ?: (snapshot.child("lat").value as? Number)?.toDouble()
-        val gpsLng = (snapshot.child("gps_lng").value as? Number)?.toDouble()
-            ?: (snapshot.child("lng").value as? Number)?.toDouble()
-            ?: (snapshot.child("lon").value as? Number)?.toDouble()
-        val gpsSats = (snapshot.child("gps_sats").value as? Number)?.toInt()
-            ?: (snapshot.child("satellites").value as? Number)?.toInt()
         val ledBlue = (snapshot.child("led_blue").value as? Number)?.toInt()
         val ledYellow = (snapshot.child("led_yellow").value as? Number)?.toInt()
         val ledRed = (snapshot.child("led_red").value as? Number)?.toInt()
@@ -379,9 +372,6 @@ class TerraMonitorService : Service() {
             vibDelta = vibDelta,
             airTemp = airTemp,
             airHumidity = airHumidity,
-            gpsLat = gpsLat,
-            gpsLng = gpsLng,
-            gpsSats = gpsSats,
             ledBlue = ledBlue,
             ledYellow = ledYellow,
             ledRed = ledRed,
@@ -482,9 +472,6 @@ class TerraMonitorService : Service() {
         vibDelta: Double?,
         airTemp: Double?,
         airHumidity: Double?,
-        gpsLat: Double?,
-        gpsLng: Double?,
-        gpsSats: Int?,
         ledBlue: Int?,
         ledYellow: Int?,
         ledRed: Int?,
@@ -507,9 +494,6 @@ class TerraMonitorService : Service() {
             if (vibDelta != null) putDouble("vibration_delta", vibDelta)
             if (airTemp != null) putDouble("air_temp", airTemp)
             if (airHumidity != null) putDouble("air_humidity", airHumidity)
-            if (gpsLat != null) putDouble("gps_lat", gpsLat)
-            if (gpsLng != null) putDouble("gps_lng", gpsLng)
-            if (gpsSats != null) putInt("gps_sats", gpsSats)
             if (ledBlue != null) putInt("led_blue", ledBlue)
             if (ledYellow != null) putInt("led_yellow", ledYellow)
             if (ledRed != null) putInt("led_red", ledRed)
@@ -618,12 +602,9 @@ class TerraMonitorService : Service() {
             "vibration_delta",
             "air_temp",
             "air_humidity",
-            "gps_lat",
-            "gps_lng",
         )
         private val ALERT_INT_KEYS = arrayOf(
             "soil_raw_adc",
-            "gps_sats",
             "led_blue",
             "led_yellow",
             "led_red",

@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.7.1';
-  static const int buildNumber = 10;
+  static const String versionName = '1.7.2';
+  static const int buildNumber = 11;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,16 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.7.2',
+    buildNumber: 11,
+    dateLabel: '11 Des 2026',
+    title: 'Pembersihan Fitur Peta Lokasi & Penyederhanaan Beranda',
+    changes: [
+      'Menghapus permanen kartu Peta Lokasi dan kode GPS dari Beranda serta Pengaturan karena hardware ESP32 tidak menggunakan modul GPS.',
+      'Menyederhanakan izin lokasi Android kembali ke akses lokasi perkiraan untuk prakiraan hujan Geo.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.7.1',
     buildNumber: 10,

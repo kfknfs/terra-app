@@ -8,12 +8,10 @@ import '../../ai_agent/domain/geo_actions.dart';
 import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../providers/dashboard_providers.dart';
-import '../providers/location_providers.dart';
 import 'widgets/dashboard_connection_card.dart';
 import 'widgets/dashboard_debug_panel.dart';
 import 'widgets/dashboard_header.dart';
 import 'widgets/dashboard_hero.dart';
-import 'widgets/dashboard_location_card.dart';
 import 'widgets/dashboard_metric_grid.dart';
 import 'widgets/dashboard_trend_card.dart';
 
@@ -31,7 +29,6 @@ class DashboardScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final state = ref.watch(dashboardViewModelProvider);
-    final showLocationCard = ref.watch(dashboardLocationCardVisibleProvider);
     final palette = TerraPalette.of(context);
     final anchors = ref.watch(geoSpotlightRegistryProvider);
 
@@ -69,10 +66,6 @@ class DashboardScreen extends ConsumerWidget {
             if (state.condition.isWaiting) ...[
               const SizedBox(height: 12),
               DashboardConnectionCard(telemetry: state.telemetry),
-            ],
-            if (showLocationCard) ...[
-              const SizedBox(height: 12),
-              DashboardLocationCard(state: state),
             ],
             const SizedBox(height: 12),
             KeyedSubtree(

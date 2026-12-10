@@ -14,8 +14,7 @@
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
-    <!-- Lokasi perangkat untuk jarak peta Node-01 & prakiraan hujan Geo. -->
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <!-- Lokasi perkiraan (kota) untuk prakiraan hujan Geo. Hanya diminta saat pengguna menanyakan perkiraan cuaca. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <!-- Izin memasang paket APK pembaruan aplikasi TERRA langsung dari dalam aplikasi. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
