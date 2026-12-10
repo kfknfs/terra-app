@@ -106,10 +106,13 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
         : metricColor;
 
     void dismissDialog() {
-      if (isDanger && widget.alertOverride == null) {
-        unawaited(
-          ref.read(backgroundMonitorGatewayProvider).acknowledgeActiveDanger(),
-        );
+      if (widget.alertOverride == null) {
+        final bgGateway = ref.read(backgroundMonitorGatewayProvider);
+        if (isDanger) {
+          unawaited(bgGateway.acknowledgeActiveDanger());
+        } else if (alert.currentStatus == TerraStatus.waspada) {
+          unawaited(bgGateway.acknowledgeActiveWarning());
+        }
       }
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();

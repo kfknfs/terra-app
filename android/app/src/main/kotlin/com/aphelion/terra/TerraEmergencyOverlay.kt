@@ -34,10 +34,11 @@ import android.widget.TextView
 
 /**
  * Pengelola overlay layar penuh native (`TYPE_APPLICATION_OVERLAY`) dan
- * pemilik tunggal audio sirene + getaran kontinu untuk alarm darurat BAHAYA.
+ * pemilik tunggal audio + getaran untuk alarm darurat BAHAYA maupun WASPADA.
  *
- * Komponen tampilan dan umpan balik audio/getar juga dipakai bersama oleh
- * [TerraEmergencyActivity] agar tidak ada duplikasi UI maupun sirene ganda.
+ * Komponen tampilan dan umpan balik audio/getar dipakai bersama oleh
+ * [TerraEmergencyActivity] agar tidak ada duplikasi UI maupun sirene ganda,
+ * dan mendukung eskalasi WASPADA -> BAHAYA langsung di tempat tanpa flicker.
  */
 object TerraEmergencyOverlay {
     private const val TAG = "TerraEmergencyOverlay"
@@ -53,6 +54,14 @@ object TerraEmergencyOverlay {
     var isFeedbackPlaying: Boolean = false
         private set
 
+    @Volatile
+    var activeIsDanger: Boolean = false
+        private set
+
+    @Volatile
+    private var activeIsSimulation: Boolean = false
+
+    private var activeOpenTerraIntent: Intent? = null
     private var windowManager: WindowManager? = null
     private var activeHolder: EmergencyViewHolder? = null
     private var mediaPlayer: MediaPlayer? = null
@@ -61,6 +70,9 @@ object TerraEmergencyOverlay {
 
     class EmergencyViewHolder(
         val rootView: View,
+        private val context: Context,
+        private val cardView: LinearLayout,
+        private val topBeaconView: View,
         private val badgeView: TextView,
         private val titleView: TextView,
         private val directiveView: TextView,
@@ -68,6 +80,8 @@ object TerraEmergencyOverlay {
         private val moistureValueView: TextView,
         private val vibrationValueView: TextView,
         private val metaView: TextView,
+        private val openButtonView: Button,
+        private val hintView: TextView,
     ) {
         fun bind(
             title: String,
@@ -76,19 +90,55 @@ object TerraEmergencyOverlay {
             moistureLabel: String,
             vibrationLabel: String,
             metaLabel: String,
+            isDanger: Boolean,
             isSimulation: Boolean,
         ) {
-            badgeView.text = if (isSimulation) {
-                "SIMULASI POP-UP · NODE-01"
-            } else {
-                "PERINGATAN DARURAT · NODE-01"
+            val accentColor = if (isDanger) Color.parseColor("#DC2626") else Color.parseColor("#D97706")
+            val badgeBgColor = if (isDanger) Color.parseColor("#DC2626") else Color.parseColor("#F59E0B")
+            val badgeFgColor = if (isDanger) Color.WHITE else Color.parseColor("#080D1A")
+            val metricValColor = if (isDanger) Color.parseColor("#FCA5A5") else Color.parseColor("#FCD34D")
+            val openBtnFgColor = if (isDanger) Color.WHITE else Color.parseColor("#080D1A")
+            val openBtnBgColor = if (isDanger) Color.parseColor("#DC2626") else Color.parseColor("#F59E0B")
+
+            topBeaconView.setBackgroundColor(accentColor)
+            cardView.background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111A2F"))
+                cornerRadius = dpF(context, 20)
+                setStroke(dp(context, 2), accentColor)
             }
+            badgeView.background = GradientDrawable().apply {
+                setColor(badgeBgColor)
+                cornerRadius = dpF(context, 7)
+            }
+            badgeView.setTextColor(badgeFgColor)
+            badgeView.text = when {
+                isSimulation && isDanger -> "SIMULASI BAHAYA · NODE-01"
+                isSimulation -> "SIMULASI WASPADA · NODE-01"
+                isDanger -> "PERINGATAN DARURAT · NODE-01"
+                else -> "PERINGATAN WASPADA · NODE-01"
+            }
+
             titleView.text = title
             directiveView.text = directive
+            tiltValueView.setTextColor(metricValColor)
+            moistureValueView.setTextColor(metricValColor)
+            vibrationValueView.setTextColor(metricValColor)
             tiltValueView.text = tiltLabel
             moistureValueView.text = moistureLabel
             vibrationValueView.text = vibrationLabel
             metaView.text = metaLabel
+
+            openButtonView.background = GradientDrawable().apply {
+                setColor(openBtnBgColor)
+                cornerRadius = dpF(context, 12)
+            }
+            openButtonView.setTextColor(openBtnFgColor)
+
+            hintView.text = if (isDanger) {
+                "Alarm prioritas tinggi TERRA · Respon tombol di atas untuk menghentikan sirene"
+            } else {
+                "Peringatan dini TERRA · Pantau kondisi lereng dan ketuk tombol di atas"
+            }
         }
 
         fun updateMetrics(
@@ -116,6 +166,7 @@ object TerraEmergencyOverlay {
         moistureLabel: String,
         vibrationLabel: String,
         metaLabel: String,
+        isDanger: Boolean,
         isSimulation: Boolean,
         openTerraIntent: Intent,
         onAttachFailed: (() -> Unit)? = null,
@@ -136,6 +187,11 @@ object TerraEmergencyOverlay {
         }
 
         runOnMainThread {
+            activeOpenTerraIntent = intentCopy
+            val escalated = isShowing && !activeIsDanger && isDanger
+            activeIsDanger = isDanger
+            activeIsSimulation = isSimulation
+
             if (isShowing && activeHolder != null) {
                 activeHolder?.bind(
                     title = title,
@@ -144,10 +200,11 @@ object TerraEmergencyOverlay {
                     moistureLabel = moistureLabel,
                     vibrationLabel = vibrationLabel,
                     metaLabel = metaLabel,
+                    isDanger = isDanger,
                     isSimulation = isSimulation,
                 )
-                if (!isFeedbackPlaying) {
-                    startAlarmFeedback(appContext)
+                if (escalated || !isFeedbackPlaying) {
+                    startAlarmFeedback(appContext, isDanger = isDanger)
                 }
                 return@runOnMainThread
             }
@@ -160,8 +217,8 @@ object TerraEmergencyOverlay {
                 moistureLabel = moistureLabel,
                 vibrationLabel = vibrationLabel,
                 metaLabel = metaLabel,
+                isDanger = isDanger,
                 isSimulation = isSimulation,
-                openTerraIntent = intentCopy,
                 onAttachFailed = onAttachFailed,
             )
         }
@@ -207,7 +264,10 @@ object TerraEmergencyOverlay {
             }
             activeHolder = null
             windowManager = null
+            activeOpenTerraIntent = null
             isShowing = false
+            activeIsDanger = false
+            activeIsSimulation = false
         }
     }
 
@@ -219,8 +279,8 @@ object TerraEmergencyOverlay {
         moistureLabel: String,
         vibrationLabel: String,
         metaLabel: String,
+        isDanger: Boolean,
         isSimulation: Boolean,
-        openTerraIntent: Intent,
         onAttachFailed: (() -> Unit)?,
     ) {
         val manager = appContext.getSystemService(Context.WINDOW_SERVICE) as? WindowManager
@@ -238,17 +298,27 @@ object TerraEmergencyOverlay {
             moistureLabel = moistureLabel,
             vibrationLabel = vibrationLabel,
             metaLabel = metaLabel,
+            isDanger = isDanger,
             isSimulation = isSimulation,
             onOpenTerra = {
+                val targetIntent = activeOpenTerraIntent
                 dismiss(appContext, stopFeedback = true)
                 TerraMonitorService.cancelStatusAlerts(appContext)
-                launchActivitySafely(appContext, openTerraIntent)
+                if (targetIntent != null) {
+                    launchActivitySafely(appContext, targetIntent)
+                }
             },
             onAcknowledge = {
+                val wasDanger = activeIsDanger
+                val wasSim = activeIsSimulation
                 dismiss(appContext, stopFeedback = true)
                 TerraMonitorService.cancelStatusAlerts(appContext)
-                if (!isSimulation) {
-                    TerraMonitorService.acknowledgeActiveDanger(appContext)
+                if (!wasSim) {
+                    if (wasDanger) {
+                        TerraMonitorService.acknowledgeActiveDanger(appContext)
+                    } else {
+                        TerraMonitorService.acknowledgeActiveWarning(appContext)
+                    }
                 }
             },
         )
@@ -290,7 +360,7 @@ object TerraEmergencyOverlay {
             windowManager = manager
             activeHolder = holder
             isShowing = true
-            startAlarmFeedback(appContext)
+            startAlarmFeedback(appContext, isDanger = isDanger)
         }.onFailure { err ->
             Log.w(TAG, "Gagal menambahkan overlay WindowManager: ${err.message}")
             activeHolder = null
@@ -299,14 +369,15 @@ object TerraEmergencyOverlay {
             if (onAttachFailed != null) {
                 onAttachFailed.invoke()
             } else {
-                launchActivitySafely(appContext, openTerraIntent)
+                activeOpenTerraIntent?.let { launchActivitySafely(appContext, it) }
             }
         }
     }
 
     /**
-     * Membangun tampilan darurat layar penuh berkontras tinggi yang dipakai
-     * bersama oleh [TerraEmergencyOverlay] dan [TerraEmergencyActivity].
+     * Membangun tampilan peringatan layar penuh berkontras tinggi (BAHAYA merah
+     * atau WASPADA amber) yang dipakai bersama oleh [TerraEmergencyOverlay] dan
+     * [TerraEmergencyActivity].
      */
     fun buildFullScreenEmergencyView(
         context: Context,
@@ -316,6 +387,7 @@ object TerraEmergencyOverlay {
         moistureLabel: String,
         vibrationLabel: String,
         metaLabel: String,
+        isDanger: Boolean,
         isSimulation: Boolean,
         onOpenTerra: () -> Unit,
         onAcknowledge: () -> Unit,
@@ -342,17 +414,10 @@ object TerraEmergencyOverlay {
 
         val card = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#111A2F"))
-                cornerRadius = dpF(context, 20)
-                setStroke(dp(context, 2), Color.parseColor("#DC2626"))
-            }
             clipToOutline = true
         }
 
-        val topBeacon = View(context).apply {
-            setBackgroundColor(Color.parseColor("#DC2626"))
-        }
+        val topBeacon = View(context)
         card.addView(
             topBeacon,
             LinearLayout.LayoutParams(
@@ -371,19 +436,9 @@ object TerraEmergencyOverlay {
         }
 
         val badge = TextView(context).apply {
-            text = if (isSimulation) {
-                "SIMULASI POP-UP · NODE-01"
-            } else {
-                "PERINGATAN DARURAT · NODE-01"
-            }
-            setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
             letterSpacing = 0.05f
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DC2626"))
-                cornerRadius = dpF(context, 7)
-            }
             setPadding(dp(context, 12), dp(context, 6), dp(context, 12), dp(context, 6))
         }
         body.addView(
@@ -395,7 +450,6 @@ object TerraEmergencyOverlay {
         )
 
         val titleTv = TextView(context).apply {
-            text = title
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#F8FAFC"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 24f)
@@ -410,7 +464,6 @@ object TerraEmergencyOverlay {
         )
 
         val directiveTv = TextView(context).apply {
-            text = directive
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#CBD5E1"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
@@ -450,7 +503,6 @@ object TerraEmergencyOverlay {
         )
 
         val metaTv = TextView(context).apply {
-            text = metaLabel
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#94A3B8"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f)
@@ -466,13 +518,8 @@ object TerraEmergencyOverlay {
         val openBtn = Button(context).apply {
             text = "Buka TERRA"
             isAllCaps = false
-            setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f)
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#DC2626"))
-                cornerRadius = dpF(context, 12)
-            }
             minHeight = dp(context, 50)
             setOnClickListener { onOpenTerra() }
         }
@@ -507,7 +554,6 @@ object TerraEmergencyOverlay {
         )
 
         val hintTv = TextView(context).apply {
-            text = "Alarm prioritas tinggi TERRA · Respon tombol di atas untuk menghentikan sirene"
             gravity = Gravity.CENTER
             setTextColor(Color.parseColor("#64748B"))
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f)
@@ -544,8 +590,11 @@ object TerraEmergencyOverlay {
             ),
         )
 
-        return EmergencyViewHolder(
+        val holder = EmergencyViewHolder(
             rootView = rootScrim,
+            context = context,
+            cardView = card,
+            topBeaconView = topBeacon,
             badgeView = badge,
             titleView = titleTv,
             directiveView = directiveTv,
@@ -553,7 +602,20 @@ object TerraEmergencyOverlay {
             moistureValueView = moistVal,
             vibrationValueView = vibVal,
             metaView = metaTv,
+            openButtonView = openBtn,
+            hintView = hintTv,
         )
+        holder.bind(
+            title = title,
+            directive = directive,
+            tiltLabel = tiltLabel,
+            moistureLabel = moistureLabel,
+            vibrationLabel = vibrationLabel,
+            metaLabel = metaLabel,
+            isDanger = isDanger,
+            isSimulation = isSimulation,
+        )
+        return holder
     }
 
     private fun buildMetricColumn(
@@ -608,11 +670,13 @@ object TerraEmergencyOverlay {
     }
 
     /**
-     * Memutar sirene darurat tunggal (`USAGE_ALARM`) sambil mengambil audio focus
-     * sementara agar media lain (TikTok/YouTube) otomatis meredup, disertai getaran
-     * berulang terus-menerus sampai pengguna menanggapi.
+     * Memutar bunyi peringatan tunggal:
+     * - BAHAYA (`isDanger = true`): loop sirene `alert_bahaya` pada `USAGE_ALARM`
+     *   + audio focus sementara + getaran berulang terus-menerus (`repeat = 0`).
+     * - WASPADA (`isDanger = false`): bunyi `alert_waspada` sekali (`isLooping = false`)
+     *   + ducking sementara + getaran ganda lembut (`repeat = -1`).
      */
-    fun startAlarmFeedback(context: Context) {
+    fun startAlarmFeedback(context: Context, isDanger: Boolean = true) {
         val appContext = context.applicationContext
         synchronized(feedbackLock) {
             stopAlarmFeedbackLocked(appContext)
@@ -622,31 +686,49 @@ object TerraEmergencyOverlay {
                 .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                 .build()
 
-            requestAlarmAudioFocusLocked(appContext, alarmAttributes)
+            requestAlarmAudioFocusLocked(
+                appContext = appContext,
+                alarmAttributes = alarmAttributes,
+                duckOnly = !isDanger,
+            )
 
             runCatching {
+                val resName = if (isDanger) "alert_bahaya" else "alert_waspada"
                 val rawId = appContext.resources.getIdentifier(
-                    "alert_bahaya",
+                    resName,
                     "raw",
                     appContext.packageName,
                 )
                 val soundUri: Uri? = if (rawId != 0) {
                     Uri.parse("android.resource://${appContext.packageName}/$rawId")
                 } else {
-                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
-                        ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
+                    RingtoneManager.getDefaultUri(
+                        if (isDanger) RingtoneManager.TYPE_ALARM else RingtoneManager.TYPE_NOTIFICATION,
+                    )
                 }
                 if (soundUri != null) {
                     val player = MediaPlayer()
                     player.setAudioAttributes(alarmAttributes)
                     player.setDataSource(appContext, soundUri)
-                    player.isLooping = true
+                    player.isLooping = isDanger
+                    if (!isDanger) {
+                        player.setOnCompletionListener {
+                            synchronized(feedbackLock) {
+                                if (mediaPlayer === it) {
+                                    runCatching { it.release() }
+                                    mediaPlayer = null
+                                    abandonAlarmAudioFocusLocked(appContext)
+                                    isFeedbackPlaying = false
+                                }
+                            }
+                        }
+                    }
                     player.prepare()
                     player.start()
                     mediaPlayer = player
                 }
             }.onFailure { err ->
-                Log.w(TAG, "Gagal memutar audio darurat: ${err.message}")
+                Log.w(TAG, "Gagal memutar audio peringatan: ${err.message}")
             }
 
             runCatching {
@@ -659,21 +741,25 @@ object TerraEmergencyOverlay {
                     appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
                 }
                 if (vibrator != null && vibrator.hasVibrator()) {
-                    // Pola getar darurat berulang (repeat = 0) sampai pengguna merespons.
-                    val pattern = longArrayOf(0L, 400L, 160L, 400L, 160L, 500L, 400L)
+                    val pattern = if (isDanger) {
+                        longArrayOf(0L, 400L, 160L, 400L, 160L, 500L, 400L)
+                    } else {
+                        longArrayOf(0L, 240L, 140L, 240L)
+                    }
+                    val repeat = if (isDanger) 0 else -1
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0))
+                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, repeat))
                     } else {
                         @Suppress("DEPRECATION")
-                        vibrator.vibrate(pattern, 0)
+                        vibrator.vibrate(pattern, repeat)
                     }
                     activeVibrator = vibrator
                 }
             }.onFailure { err ->
-                Log.w(TAG, "Gagal memicu getaran darurat: ${err.message}")
+                Log.w(TAG, "Gagal memicu getaran peringatan: ${err.message}")
             }
 
-            isFeedbackPlaying = mediaPlayer != null || activeVibrator != null
+            isFeedbackPlaying = mediaPlayer != null || (isDanger && activeVibrator != null)
         }
     }
 
@@ -706,12 +792,18 @@ object TerraEmergencyOverlay {
     private fun requestAlarmAudioFocusLocked(
         appContext: Context,
         alarmAttributes: AudioAttributes,
+        duckOnly: Boolean,
     ) {
         val audioManager =
             appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val focusGain = if (duckOnly) {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
+        } else {
+            AudioManager.AUDIOFOCUS_GAIN_TRANSIENT
+        }
         runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                val request = AudioFocusRequest.Builder(focusGain)
                     .setAudioAttributes(alarmAttributes)
                     .setAcceptsDelayedFocusGain(false)
                     .build()
@@ -722,7 +814,7 @@ object TerraEmergencyOverlay {
                 audioManager.requestAudioFocus(
                     null,
                     AudioManager.STREAM_ALARM,
-                    AudioManager.AUDIOFOCUS_GAIN_TRANSIENT,
+                    focusGain,
                 )
             }
         }

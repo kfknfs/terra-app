@@ -403,6 +403,7 @@ class _BackgroundOverlayTestActionState
   final ValueNotifier<int> _countdownSeconds = ValueNotifier<int>(0);
   Timer? _countdownTimer;
   bool _submitting = false;
+  String _activeTestStatus = 'BAHAYA';
 
   @override
   void dispose() {
@@ -411,7 +412,7 @@ class _BackgroundOverlayTestActionState
     super.dispose();
   }
 
-  Future<void> _triggerTest() async {
+  Future<void> _triggerTest({String status = 'BAHAYA'}) async {
     if (_submitting) {
       return;
     }
@@ -436,9 +437,15 @@ class _BackgroundOverlayTestActionState
       return;
     }
 
-    setState(() => _submitting = true);
+    setState(() {
+      _submitting = true;
+      _activeTestStatus = status;
+    });
     try {
-      final scheduled = await gateway.scheduleTestOverlayAlarm(delaySeconds: 5);
+      final scheduled = await gateway.scheduleTestOverlayAlarm(
+        delaySeconds: 5,
+        status: status,
+      );
       if (!mounted) {
         return;
       }
@@ -487,6 +494,9 @@ class _BackgroundOverlayTestActionState
           valueListenable: _countdownSeconds,
           builder: (context, remaining, _) {
             final isCounting = remaining > 0;
+            final isDangerCountdown = isCounting && _activeTestStatus == 'BAHAYA';
+            final isWarningCountdown =
+                isCounting && _activeTestStatus == 'WASPADA';
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
@@ -498,7 +508,7 @@ class _BackgroundOverlayTestActionState
                     child: OutlinedButton.icon(
                       onPressed: (_submitting || isCounting)
                           ? null
-                          : () => unawaited(_triggerTest()),
+                          : () => unawaited(_triggerTest(status: 'BAHAYA')),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: palette.accent,
                         side: BorderSide(
@@ -510,7 +520,7 @@ class _BackgroundOverlayTestActionState
                       ),
                       icon: const Icon(Icons.layers_outlined, size: 17),
                       label: Text(
-                        isCounting
+                        isDangerCountdown
                             ? 'Uji Pop-Up Aktif ($remaining dtk)...'
                             : 'Tes Pop-Up Latar (5 dtk)',
                         maxLines: 1,
@@ -523,11 +533,46 @@ class _BackgroundOverlayTestActionState
                     ),
                   ),
                 ),
+                const SizedBox(height: 8),
+                TerraTapScale(
+                  enabled: !_submitting && !isCounting,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height: 44,
+                    child: OutlinedButton.icon(
+                      onPressed: (_submitting || isCounting)
+                          ? null
+                          : () => unawaited(_triggerTest(status: 'WASPADA')),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: palette.warningText,
+                        side: BorderSide(
+                          color: palette.warning.withValues(alpha: 0.45),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                      ),
+                      icon: const Icon(Icons.warning_amber_rounded, size: 17),
+                      label: Text(
+                        isWarningCountdown
+                            ? 'Uji WASPADA Aktif ($remaining dtk)...'
+                            : 'Tes Pop-Up WASPADA (5 dtk)',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TerraTypography.bodyStrong(
+                          isCounting ? palette.textMuted : palette.warningText,
+                          size: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
                 if (isCounting) ...[
                   const SizedBox(height: 6),
                   Text(
-                    'Simulasi muncul dalam $remaining dtk. Silakan pindah ke '
-                    'aplikasi lain, tutup dari Recent Apps, atau kunci layar.',
+                    'Simulasi $_activeTestStatus muncul dalam $remaining dtk. '
+                    'Silakan pindah ke aplikasi lain, tutup dari Recent Apps, '
+                    'atau kunci layar.',
                     style: TerraTypography.caption(
                       palette.textSecondary,
                       size: 11.5,

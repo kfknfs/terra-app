@@ -75,6 +75,9 @@ class TerraMonitorService : Service() {
     @Volatile
     private var hasDeliveredActiveDangerInSession: Boolean = false
 
+    @Volatile
+    private var hasDeliveredActiveWarningInSession: Boolean = false
+
     private val numberFormat = DecimalFormat(
         "0.0",
         DecimalFormatSymbols(Locale.forLanguageTag("id-ID")),
@@ -317,6 +320,13 @@ class TerraMonitorService : Service() {
         val vibDelta = (snapshot.child("vibration_delta").value as? Number)?.toDouble()
         val airTemp = (snapshot.child("air_temp").value as? Number)?.toDouble()
         val airHumidity = (snapshot.child("air_humidity").value as? Number)?.toDouble()
+        val gpsLat = (snapshot.child("gps_lat").value as? Number)?.toDouble()
+            ?: (snapshot.child("lat").value as? Number)?.toDouble()
+        val gpsLng = (snapshot.child("gps_lng").value as? Number)?.toDouble()
+            ?: (snapshot.child("lng").value as? Number)?.toDouble()
+            ?: (snapshot.child("lon").value as? Number)?.toDouble()
+        val gpsSats = (snapshot.child("gps_sats").value as? Number)?.toInt()
+            ?: (snapshot.child("satellites").value as? Number)?.toInt()
         val ledBlue = (snapshot.child("led_blue").value as? Number)?.toInt()
         val ledYellow = (snapshot.child("led_yellow").value as? Number)?.toInt()
         val ledRed = (snapshot.child("led_red").value as? Number)?.toInt()
@@ -334,9 +344,11 @@ class TerraMonitorService : Service() {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (status == "AMAN") {
             hasDeliveredActiveDangerInSession = false
+            hasDeliveredActiveWarningInSession = false
             prefs.edit()
                 .remove(KEY_LAST_ALERT_PAYLOAD)
                 .putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
+                .putBoolean(KEY_WASPADA_ACKNOWLEDGED, false)
                 .apply()
             TerraEmergencyOverlay.dismiss(this)
             TerraEmergencyActivity.finishIfShowing()
@@ -367,6 +379,9 @@ class TerraMonitorService : Service() {
             vibDelta = vibDelta,
             airTemp = airTemp,
             airHumidity = airHumidity,
+            gpsLat = gpsLat,
+            gpsLng = gpsLng,
+            gpsSats = gpsSats,
             ledBlue = ledBlue,
             ledYellow = ledYellow,
             ledRed = ledRed,
@@ -385,50 +400,61 @@ class TerraMonitorService : Service() {
         }
 
         val isDangerAcknowledged = prefs.getBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
+        val isWarningAcknowledged = prefs.getBoolean(KEY_WASPADA_ACKNOWLEDGED, false)
         if (previousStatus == status) {
-            if (status == "BAHAYA") {
-                val vibLabel = formatVibrationLabel(vibDelta)
-                val metaLabel = "Node-01 · LED Merah · Buzzer Aktif"
-                if (TerraEmergencyOverlay.isShowing || TerraEmergencyActivity.isShowing) {
-                    TerraEmergencyOverlay.updateIfShowing(
-                        tiltLabel = tiltLabel,
-                        moistureLabel = moistLabel,
-                        vibrationLabel = vibLabel,
-                        metaLabel = metaLabel,
-                    )
-                    TerraEmergencyActivity.updateIfShowing(
-                        tiltLabel = tiltLabel,
-                        moistureLabel = moistLabel,
-                        vibrationLabel = vibLabel,
-                        metaLabel = metaLabel,
-                    )
-                    return
-                }
-                // Bila service baru saja hidup ulang setelah swipe-kill/reboot dan
-                // BAHAYA belum ditanggapi pengguna, tetap tampilkan alarm penuh.
-                if (!isDangerAcknowledged && !hasDeliveredActiveDangerInSession) {
-                    hasDeliveredActiveDangerInSession = true
-                    postStatusAlert(
-                        context = this,
-                        status = status,
-                        previousStatus = null,
-                        payloadBundle = payloadBundle,
-                        launchUi = true,
-                        isSimulation = false,
-                    )
-                }
+            val vibLabel = formatVibrationLabel(vibDelta)
+            val metaLabel = if (status == "BAHAYA") {
+                "Node-01 · LED Merah · Buzzer Aktif"
+            } else {
+                "Node-01 · LED Kuning · Buzzer Beep"
             }
-            return
-        }
-
-        // Pada pemantauan awal setelah reboot/start, hanya BAHAYA yang langsung membangunkan alarm aktif.
-        if (previousStatus == null && status != "BAHAYA") {
+            if (TerraEmergencyOverlay.isShowing || TerraEmergencyActivity.isShowing) {
+                TerraEmergencyOverlay.updateIfShowing(
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = metaLabel,
+                )
+                TerraEmergencyActivity.updateIfShowing(
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = metaLabel,
+                )
+                return
+            }
+            // Bila service baru hidup ulang setelah swipe-kill/reboot dan peringatan
+            // aktif belum ditanggapi pengguna, tampilkan pop-up layar penuh.
+            if (status == "BAHAYA" && !isDangerAcknowledged && !hasDeliveredActiveDangerInSession) {
+                hasDeliveredActiveDangerInSession = true
+                postStatusAlert(
+                    context = this,
+                    status = status,
+                    previousStatus = null,
+                    payloadBundle = payloadBundle,
+                    launchUi = true,
+                    isSimulation = false,
+                )
+            } else if (status == "WASPADA" && !isWarningAcknowledged && !hasDeliveredActiveWarningInSession) {
+                hasDeliveredActiveWarningInSession = true
+                postStatusAlert(
+                    context = this,
+                    status = status,
+                    previousStatus = null,
+                    payloadBundle = payloadBundle,
+                    launchUi = true,
+                    isSimulation = false,
+                )
+            }
             return
         }
 
         if (status == "BAHAYA") {
             prefs.edit().putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false).apply()
             hasDeliveredActiveDangerInSession = true
+        } else if (status == "WASPADA") {
+            prefs.edit().putBoolean(KEY_WASPADA_ACKNOWLEDGED, false).apply()
+            hasDeliveredActiveWarningInSession = true
         }
 
         postStatusAlert(
@@ -456,6 +482,9 @@ class TerraMonitorService : Service() {
         vibDelta: Double?,
         airTemp: Double?,
         airHumidity: Double?,
+        gpsLat: Double?,
+        gpsLng: Double?,
+        gpsSats: Int?,
         ledBlue: Int?,
         ledYellow: Int?,
         ledRed: Int?,
@@ -478,6 +507,9 @@ class TerraMonitorService : Service() {
             if (vibDelta != null) putDouble("vibration_delta", vibDelta)
             if (airTemp != null) putDouble("air_temp", airTemp)
             if (airHumidity != null) putDouble("air_humidity", airHumidity)
+            if (gpsLat != null) putDouble("gps_lat", gpsLat)
+            if (gpsLng != null) putDouble("gps_lng", gpsLng)
+            if (gpsSats != null) putInt("gps_sats", gpsSats)
             if (ledBlue != null) putInt("led_blue", ledBlue)
             if (ledYellow != null) putInt("led_yellow", ledYellow)
             if (ledRed != null) putInt("led_red", ledRed)
@@ -545,9 +577,11 @@ class TerraMonitorService : Service() {
         const val KEY_LAST_LIVE_STATUS = "last_live_status"
         const val KEY_LAST_ALERT_PAYLOAD = "last_alert_payload"
         const val KEY_BAHAYA_ACKNOWLEDGED = "bahaya_acknowledged"
+        const val KEY_WASPADA_ACKNOWLEDGED = "waspada_acknowledged"
         private const val KEY_MIUI_AUTOSTART_CONFIRMED = "miui_autostart_confirmed"
         private const val KEY_MIUI_POPUP_CONFIRMED = "miui_popup_confirmed"
         private const val KEY_PENDING_TEST_TOKEN = "pending_test_alarm_token"
+        private const val KEY_PENDING_TEST_STATUS = "pending_test_alarm_status"
 
         const val CHANNEL_MONITOR_ID = "terra_monitor_service_v1"
         const val CHANNEL_WASPADA_ID = "terra_alert_waspada_v2"
@@ -584,9 +618,12 @@ class TerraMonitorService : Service() {
             "vibration_delta",
             "air_temp",
             "air_humidity",
+            "gps_lat",
+            "gps_lng",
         )
         private val ALERT_INT_KEYS = arrayOf(
             "soil_raw_adc",
+            "gps_sats",
             "led_blue",
             "led_yellow",
             "led_red",
@@ -664,6 +701,7 @@ class TerraMonitorService : Service() {
                 .remove(KEY_LAST_LIVE_STATUS)
                 .remove(KEY_LAST_ALERT_PAYLOAD)
                 .putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
+                .putBoolean(KEY_WASPADA_ACKNOWLEDGED, false)
                 .apply()
         }
 
@@ -687,6 +725,21 @@ class TerraMonitorService : Service() {
             TerraEmergencyActivity.finishIfShowing()
         }
 
+        /** Menandai kondisi WASPADA aktif sudah ditanggapi (eskalasi BAHAYA tetap aktif). */
+        fun acknowledgeActiveWarning(context: Context) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_WASPADA_ACKNOWLEDGED, true)
+                .apply()
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(WASPADA_NOTIF_ID)
+            if (!TerraEmergencyOverlay.activeIsDanger) {
+                TerraEmergencyOverlay.dismiss(context)
+            }
+            TerraEmergencyActivity.finishIfShowing()
+        }
+
         /** Membatalkan notifikasi tray WASPADA/BAHAYA yang masih tampil. */
         fun cancelStatusAlerts(context: Context) {
             val manager =
@@ -697,18 +750,25 @@ class TerraMonitorService : Service() {
         }
 
         /**
-         * Menjadwalkan simulasi alarm darurat penuh via AlarmManager + fallback timer
-         * sehingga tetap muncul meski aplikasi diswipe dari Recent Apps atau layar dikunci.
+         * Menjadwalkan simulasi pop-up penuh (BAHAYA atau WASPADA) via AlarmManager +
+         * fallback timer sehingga tetap muncul meski aplikasi disapu dari Recent Apps.
          */
-        fun scheduleTestEmergencyAlarm(context: Context, delaySeconds: Int) {
+        fun scheduleTestEmergencyAlarm(
+            context: Context,
+            delaySeconds: Int,
+            status: String = "BAHAYA",
+        ) {
             val appContext = context.applicationContext
             val clampedSec = delaySeconds.coerceIn(1, 30)
             val delayMs = clampedSec * 1000L
             val token = System.currentTimeMillis()
+            val normalizedStatus =
+                if (status.trim().uppercase(Locale.ROOT) == "WASPADA") "WASPADA" else "BAHAYA"
 
             appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(KEY_PENDING_TEST_TOKEN, token)
+                .putString(KEY_PENDING_TEST_STATUS, normalizedStatus)
                 .apply()
 
             val alarmIntent = Intent(appContext, TerraMonitorRestartReceiver::class.java).apply {
@@ -749,6 +809,7 @@ class TerraMonitorService : Service() {
         /** Memicu simulasi uji alarm penuh tepat satu kali untuk [token] terjadwal. */
         fun triggerScheduledTestAlarm(context: Context, token: Long) {
             val appContext = context.applicationContext
+            val targetStatus: String
             synchronized(testTriggerLock) {
                 val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 val expected = prefs.getLong(KEY_PENDING_TEST_TOKEN, -1L)
@@ -758,29 +819,35 @@ class TerraMonitorService : Service() {
                 if (expected <= 0L) {
                     return
                 }
-                prefs.edit().remove(KEY_PENDING_TEST_TOKEN).apply()
+                targetStatus = prefs.getString(KEY_PENDING_TEST_STATUS, "BAHAYA") ?: "BAHAYA"
+                prefs.edit()
+                    .remove(KEY_PENDING_TEST_TOKEN)
+                    .remove(KEY_PENDING_TEST_STATUS)
+                    .apply()
             }
 
             ensureNotificationChannels(appContext)
             val nowMs = System.currentTimeMillis()
+            val isDanger = targetStatus == "BAHAYA"
             val simBundle = Bundle().apply {
-                putString("status", "BAHAYA")
-                putString("previous_status", "WASPADA")
-                putString("tilt_label", "16,8°")
-                putString("moist_label", "84,2%")
-                putDouble("roll", 16.8)
-                putDouble("pitch", -4.2)
-                putDouble("moisture", 84.2)
-                putDouble("vibration_delta", 0.42)
-                putInt("led_red", 1)
+                putString("status", if (isDanger) "BAHAYA" else "WASPADA")
+                putString("previous_status", if (isDanger) "WASPADA" else "AMAN")
+                putString("tilt_label", if (isDanger) "16,8°" else "8,4°")
+                putString("moist_label", if (isDanger) "84,2%" else "64,5%")
+                putDouble("roll", if (isDanger) 16.8 else 8.4)
+                putDouble("pitch", if (isDanger) -4.2 else -2.1)
+                putDouble("moisture", if (isDanger) 84.2 else 64.5)
+                putDouble("vibration_delta", if (isDanger) 0.42 else 0.16)
+                putInt("led_yellow", if (isDanger) 0 else 1)
+                putInt("led_red", if (isDanger) 1 else 0)
                 putInt("buzzer_active", 1)
                 putLong("timestamp", nowMs)
                 putLong("triggered_at_ms", nowMs)
             }
             postStatusAlert(
                 context = appContext,
-                status = "BAHAYA",
-                previousStatus = "WASPADA",
+                status = if (isDanger) "BAHAYA" else "WASPADA",
+                previousStatus = if (isDanger) "WASPADA" else "AMAN",
                 payloadBundle = simBundle,
                 launchUi = true,
                 isSimulation = true,
@@ -889,6 +956,23 @@ class TerraMonitorService : Service() {
             )
         }
 
+        fun silenceActiveWarningNotification(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val payloadBundle =
+                jsonToBundle(prefs.getString(KEY_LAST_ALERT_PAYLOAD, null)) ?: return
+            if (payloadBundle.getString("status") != "WASPADA") {
+                return
+            }
+            notifyWaspadaStatus(
+                context = context,
+                previousStatus = payloadBundle.getString("previous_status"),
+                payloadBundle = payloadBundle,
+                silent = true,
+                attachFullScreenIntent = false,
+                isSimulation = false,
+            )
+        }
+
         private fun postStatusAlert(
             context: Context,
             status: String,
@@ -898,20 +982,27 @@ class TerraMonitorService : Service() {
             isSimulation: Boolean,
         ) {
             val isDanger = status == "BAHAYA"
-            if (!isDanger) {
-                notifyWaspadaStatus(context, previousStatus, payloadBundle)
-                return
-            }
 
             if (!launchUi) {
-                notifyDangerStatus(
-                    context = context,
-                    previousStatus = previousStatus,
-                    payloadBundle = payloadBundle,
-                    silent = false,
-                    attachFullScreenIntent = false,
-                    isSimulation = isSimulation,
-                )
+                if (isDanger) {
+                    notifyDangerStatus(
+                        context = context,
+                        previousStatus = previousStatus,
+                        payloadBundle = payloadBundle,
+                        silent = false,
+                        attachFullScreenIntent = false,
+                        isSimulation = isSimulation,
+                    )
+                } else {
+                    notifyWaspadaStatus(
+                        context = context,
+                        previousStatus = previousStatus,
+                        payloadBundle = payloadBundle,
+                        silent = false,
+                        attachFullScreenIntent = false,
+                        isSimulation = isSimulation,
+                    )
+                }
                 return
             }
 
@@ -928,34 +1019,59 @@ class TerraMonitorService : Service() {
             val moistLabel = payloadBundle.getString("moist_label") ?: "-"
             val vibration = payloadBundle.getDouble("vibration_delta", Double.NaN)
             val vibLabel = formatVibrationLabel(vibration)
-            val title = if (isSimulation) "Uji Pop-Up BAHAYA" else "Status BAHAYA"
-            val directive = if (isSimulation) {
-                "Simulasi layar penuh berhasil tampil di atas aplikasi lain. " +
-                    "Kondisi nyata juga membunyikan sirene darurat dan LED Merah."
-            } else {
-                "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+            val title = when {
+                isSimulation && isDanger -> "Uji Pop-Up BAHAYA"
+                isSimulation -> "Uji Pop-Up WASPADA"
+                isDanger -> "Status BAHAYA"
+                else -> "Status WASPADA"
+            }
+            val directive = when {
+                isSimulation && isDanger ->
+                    "Simulasi layar penuh BAHAYA berhasil tampil di atas aplikasi lain. " +
+                        "Kondisi nyata juga membunyikan sirene darurat dan LED Merah."
+                isSimulation ->
+                    "Simulasi layar penuh WASPADA berhasil tampil di atas aplikasi lain. " +
+                        "Kondisi nyata juga memicu bunyi peringatan dan LED Kuning."
+                isDanger ->
+                    "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+                else ->
+                    "Terdeteksi tanda perubahan pada lereng Node-01. Pantau kondisi dan bersiap evakuasi."
             }
             val metaLabel = if (isSimulation) {
-                "Node-01 · Simulasi uji pop-up darurat"
-            } else if (previousStatus != null) {
-                "Node-01 · $previousStatus -> BAHAYA · LED Merah"
+                if (isDanger) "Node-01 · Simulasi uji BAHAYA" else "Node-01 · Simulasi uji WASPADA"
             } else {
-                "Node-01 · Status BAHAYA · LED Merah"
+                val statusTag = if (isDanger) "BAHAYA · LED Merah" else "WASPADA · LED Kuning"
+                if (previousStatus != null) {
+                    "Node-01 · $previousStatus -> $statusTag"
+                } else {
+                    "Node-01 · Status $statusTag"
+                }
             }
             val openTerraIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation)
 
             // Saat layar menyala & tidak terkunci serta izin overlay aktif:
-            // tampilkan overlay layar penuh langsung di atas aplikasi lain, dengan
-            // notifikasi bilah status senyap agar sirene tunggal tidak menggema.
+            // tampilkan overlay layar penuh (BAHAYA merah / WASPADA amber) di atas app lain,
+            // dengan notifikasi bilah status senyap agar audio tunggal tidak menggema.
             if (canOverlay && screenInteractive && !isLocked) {
-                notifyDangerStatus(
-                    context = context,
-                    previousStatus = previousStatus,
-                    payloadBundle = payloadBundle,
-                    silent = true,
-                    attachFullScreenIntent = false,
-                    isSimulation = isSimulation,
-                )
+                if (isDanger) {
+                    notifyDangerStatus(
+                        context = context,
+                        previousStatus = previousStatus,
+                        payloadBundle = payloadBundle,
+                        silent = true,
+                        attachFullScreenIntent = false,
+                        isSimulation = isSimulation,
+                    )
+                } else {
+                    notifyWaspadaStatus(
+                        context = context,
+                        previousStatus = previousStatus,
+                        payloadBundle = payloadBundle,
+                        silent = true,
+                        attachFullScreenIntent = false,
+                        isSimulation = isSimulation,
+                    )
+                }
                 TerraEmergencyOverlay.show(
                     context = context,
                     title = title,
@@ -964,13 +1080,13 @@ class TerraMonitorService : Service() {
                     moistureLabel = moistLabel,
                     vibrationLabel = vibLabel,
                     metaLabel = metaLabel,
+                    isDanger = isDanger,
                     isSimulation = isSimulation,
                     openTerraIntent = openTerraIntent,
                     onAttachFailed = {
-                        // Fallback bila MIUI/OEM menolak pemasangan WindowManager overlay:
-                        // kirim notifikasi penuh (Full-Screen Intent) + buka Activity darurat.
                         dispatchFullScreenEmergencyActivity(
                             context = context,
+                            isDanger = isDanger,
                             previousStatus = previousStatus,
                             payloadBundle = payloadBundle,
                             title = title,
@@ -987,11 +1103,11 @@ class TerraMonitorService : Service() {
             }
 
             // Saat layar mati/terkunci atau izin overlay belum aktif:
-            // bangunkan layar lewat Notification Full-Screen Intent ke TerraEmergencyActivity
-            // (native tanpa Flutter Engine agar tampil seketika di atas lock screen).
+            // bangunkan layar lewat Notification Full-Screen Intent ke TerraEmergencyActivity.
             TerraEmergencyOverlay.dismiss(context)
             dispatchFullScreenEmergencyActivity(
                 context = context,
+                isDanger = isDanger,
                 previousStatus = previousStatus,
                 payloadBundle = payloadBundle,
                 title = title,
@@ -1006,6 +1122,7 @@ class TerraMonitorService : Service() {
 
         private fun dispatchFullScreenEmergencyActivity(
             context: Context,
+            isDanger: Boolean,
             previousStatus: String?,
             payloadBundle: Bundle,
             title: String,
@@ -1024,19 +1141,31 @@ class TerraMonitorService : Service() {
                 moistureLabel = moistLabel,
                 vibrationLabel = vibLabel,
                 metaLabel = metaLabel,
+                isDanger = isDanger,
                 isSimulation = isSimulation,
                 payloadBundle = payloadBundle,
             )
-            notifyDangerStatus(
-                context = context,
-                previousStatus = previousStatus,
-                payloadBundle = payloadBundle,
-                silent = false,
-                attachFullScreenIntent = true,
-                isSimulation = isSimulation,
-                customFullScreenIntent = emergencyActivityIntent,
-            )
-            // Coba luncurkan langsung pula apabila OS mengizinkan (mis. layanan aktif / OEM).
+            if (isDanger) {
+                notifyDangerStatus(
+                    context = context,
+                    previousStatus = previousStatus,
+                    payloadBundle = payloadBundle,
+                    silent = false,
+                    attachFullScreenIntent = true,
+                    isSimulation = isSimulation,
+                    customFullScreenIntent = emergencyActivityIntent,
+                )
+            } else {
+                notifyWaspadaStatus(
+                    context = context,
+                    previousStatus = previousStatus,
+                    payloadBundle = payloadBundle,
+                    silent = false,
+                    attachFullScreenIntent = true,
+                    isSimulation = isSimulation,
+                    customFullScreenIntent = emergencyActivityIntent,
+                )
+            }
             runCatching { context.startActivity(emergencyActivityIntent) }
                 .onFailure { err ->
                     Log.w(TAG, "Full-screen intent diandalkan karena BAL: ${err.message}")
@@ -1047,8 +1176,12 @@ class TerraMonitorService : Service() {
             context: Context,
             previousStatus: String?,
             payloadBundle: Bundle,
+            silent: Boolean = false,
+            attachFullScreenIntent: Boolean = false,
+            isSimulation: Boolean = false,
+            customFullScreenIntent: Intent? = null,
         ) {
-            val openIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation = false)
+            val openIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation = isSimulation)
             val contentPendingIntent = PendingIntent.getActivity(
                 context,
                 WASPADA_NOTIF_ID,
@@ -1057,36 +1190,71 @@ class TerraMonitorService : Service() {
             )
             val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
             val moistLabel = payloadBundle.getString("moist_label") ?: "-"
-            val prefix = if (previousStatus != null) {
-                "Node-01 berubah dari $previousStatus ke WASPADA"
+            val title = if (isSimulation) "TERRA · Uji Peringatan WASPADA" else "TERRA · Status WASPADA"
+            val body = if (isSimulation) {
+                "Simulasi peringatan WASPADA (kemiringan $tiltLabel, kadar air $moistLabel). Ketuk untuk membuka TERRA."
             } else {
-                "Node-01 dalam kondisi WASPADA"
+                val prefix = if (previousStatus != null) {
+                    "Node-01 berubah dari $previousStatus ke WASPADA"
+                } else {
+                    "Node-01 dalam kondisi WASPADA"
+                }
+                "$prefix (kemiringan $tiltLabel, kadar air $moistLabel). Pantau lereng dan siap evakuasi."
             }
-            val body = "$prefix (kemiringan $tiltLabel, kadar air $moistLabel). Pantau lereng dan siap evakuasi."
-            val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.alert_waspada}")
 
             val manager =
                 context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             manager?.cancel(BAHAYA_NOTIF_ID)
 
-            val notification = NotificationCompat.Builder(context, CHANNEL_WASPADA_ID)
+            val builder = NotificationCompat.Builder(context, CHANNEL_WASPADA_ID)
                 .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("TERRA · Status WASPADA")
+                .setContentTitle(title)
                 .setContentText(body)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(body))
                 .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setColor(Color.parseColor("#D97706"))
                 .setAutoCancel(true)
                 .setOngoing(false)
-                .setOnlyAlertOnce(false)
+                .setOnlyAlertOnce(silent)
+                .setSilent(silent)
                 .setContentIntent(contentPendingIntent)
-                .setVibrate(longArrayOf(0L, 220L, 140L, 220L))
-                .setSound(soundUri)
-                .build()
+                .addAction(0, "Buka Peringatan", contentPendingIntent)
 
-            manager?.notify(WASPADA_NOTIF_ID, notification)
+            if (!silent) {
+                val soundUri =
+                    Uri.parse("android.resource://${context.packageName}/${R.raw.alert_waspada}")
+                builder
+                    .setVibrate(longArrayOf(0L, 240L, 140L, 240L))
+                    .setSound(soundUri)
+            }
+
+            if (attachFullScreenIntent) {
+                val fsIntent = customFullScreenIntent ?: TerraEmergencyActivity.buildIntent(
+                    context = context,
+                    title = if (isSimulation) "Uji Pop-Up WASPADA" else "Status WASPADA",
+                    directive = "Terdeteksi tanda perubahan pada lereng Node-01. Pantau kondisi dan bersiap evakuasi.",
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = formatVibrationLabel(
+                        payloadBundle.getDouble("vibration_delta", Double.NaN),
+                    ),
+                    metaLabel = "Node-01 · Status WASPADA · LED Kuning",
+                    isDanger = false,
+                    isSimulation = isSimulation,
+                    payloadBundle = payloadBundle,
+                )
+                val fullScreenPendingIntent = PendingIntent.getActivity(
+                    context,
+                    WASPADA_NOTIF_ID + 50,
+                    fsIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                builder.setFullScreenIntent(fullScreenPendingIntent, true)
+            }
+
+            manager?.notify(WASPADA_NOTIF_ID, builder.build())
         }
 
         private fun notifyDangerStatus(
@@ -1162,6 +1330,7 @@ class TerraMonitorService : Service() {
                         payloadBundle.getDouble("vibration_delta", Double.NaN),
                     ),
                     metaLabel = "Node-01 · Status BAHAYA · LED Merah",
+                    isDanger = true,
                     isSimulation = isSimulation,
                     payloadBundle = payloadBundle,
                 )

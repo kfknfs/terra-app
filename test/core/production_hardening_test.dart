@@ -107,6 +107,9 @@ class _SlowToggleBackgroundGateway implements BackgroundMonitorGateway {
   Future<void> acknowledgeActiveDanger() async {}
 
   @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openBatteryOptimizationSettings() async {}
 
   @override
@@ -131,7 +134,10 @@ class _SlowToggleBackgroundGateway implements BackgroundMonitorGateway {
   }) async {}
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async => false;
 
   @override
   Future<void> dismissEmergencyOverlay() async {}

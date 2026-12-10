@@ -83,6 +83,9 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> acknowledgeActiveDanger() async {}
 
   @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async {
     overlaySettingsCalls++;
   }
@@ -125,7 +128,10 @@ class _TestBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => true;
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async => true;
 
   @override
   Future<void> dismissEmergencyOverlay() async {}

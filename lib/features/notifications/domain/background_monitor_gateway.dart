@@ -180,6 +180,7 @@ abstract interface class BackgroundMonitorGateway {
 
   Future<void> clearLockScreenFlags();
   Future<void> acknowledgeActiveDanger();
+  Future<void> acknowledgeActiveWarning();
   Future<void> openOverlaySettings();
   Future<void> openFullScreenIntentSettings();
   Future<void> openBatteryOptimizationSettings();
@@ -190,7 +191,10 @@ abstract interface class BackgroundMonitorGateway {
     required String key,
     required bool confirmed,
   });
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5});
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  });
   Future<void> dismissEmergencyOverlay();
 }
 
@@ -232,6 +236,9 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> acknowledgeActiveDanger() async {}
 
   @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async {}
 
   @override
@@ -256,7 +263,10 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }) async {}
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async => false;
 
   @override
   Future<void> dismissEmergencyOverlay() async {}

@@ -74,6 +74,9 @@ class _Issue19BgGateway implements BackgroundMonitorGateway {
   Future<void> acknowledgeActiveDanger() async {}
 
   @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async => overlaySettingsCalls++;
 
   @override
@@ -98,7 +101,10 @@ class _Issue19BgGateway implements BackgroundMonitorGateway {
   }) async {}
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async {
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async {
     scheduleCalls++;
     scheduledDelaySeconds = delaySeconds;
     return true;

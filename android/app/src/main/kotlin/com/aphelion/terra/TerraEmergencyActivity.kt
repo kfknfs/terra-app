@@ -14,13 +14,14 @@ import android.view.WindowManager
 import java.lang.ref.WeakReference
 
 /**
- * Activity darurat layar penuh native tanpa Flutter Engine agar dapat bangun
+ * Activity peringatan layar penuh native tanpa Flutter Engine agar dapat bangun
  * dalam hitungan milidetik di atas layar terkunci maupun saat aplikasi utama
- * ditutup dari Recent Apps (dipicu via Notification Full-Screen Intent).
+ * ditutup dari Recent Apps (mendukung BAHAYA merah maupun WASPADA amber).
  */
 class TerraEmergencyActivity : Activity() {
 
     private var uiHolder: TerraEmergencyOverlay.EmergencyViewHolder? = null
+    private var isDanger: Boolean = true
     private var isSimulation: Boolean = false
     private var alarmBundle: Bundle? = null
 
@@ -35,23 +36,31 @@ class TerraEmergencyActivity : Activity() {
 
         renderFromIntent(intent)
 
-        // Senyapkan FLAG_INSISTENT pada notifikasi tray agar hanya satu sirene
-        // (milik layar darurat ini) yang berbunyi tanpa gema ganda.
+        // Senyapkan bunyi notifikasi tray agar hanya satu sumber audio aktif.
         if (!isSimulation) {
-            TerraMonitorService.silenceActiveDangerNotification(applicationContext)
+            if (isDanger) {
+                TerraMonitorService.silenceActiveDangerNotification(applicationContext)
+            } else {
+                TerraMonitorService.silenceActiveWarningNotification(applicationContext)
+            }
         }
-        TerraEmergencyOverlay.startAlarmFeedback(applicationContext)
+        TerraEmergencyOverlay.startAlarmFeedback(applicationContext, isDanger = isDanger)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        val wasDanger = isDanger
         renderFromIntent(intent)
         if (!isSimulation) {
-            TerraMonitorService.silenceActiveDangerNotification(applicationContext)
+            if (isDanger) {
+                TerraMonitorService.silenceActiveDangerNotification(applicationContext)
+            } else {
+                TerraMonitorService.silenceActiveWarningNotification(applicationContext)
+            }
         }
-        if (!TerraEmergencyOverlay.isFeedbackPlaying) {
-            TerraEmergencyOverlay.startAlarmFeedback(applicationContext)
+        if ((!wasDanger && isDanger) || !TerraEmergencyOverlay.isFeedbackPlaying) {
+            TerraEmergencyOverlay.startAlarmFeedback(applicationContext, isDanger = isDanger)
         }
     }
 
@@ -70,7 +79,6 @@ class TerraEmergencyActivity : Activity() {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            // Mencegah tombol Kembali tak sengaja menutup alarm darurat aktif.
             return true
         }
         return super.onKeyDown(keyCode, event)
@@ -105,16 +113,26 @@ class TerraEmergencyActivity : Activity() {
     private fun renderFromIntent(intent: Intent?) {
         val bundle = intent?.getBundleExtra(TerraMonitorService.EXTRA_ALARM_BUNDLE)
         alarmBundle = bundle
+        isDanger = intent?.getBooleanExtra(EXTRA_IS_DANGER, true) ?: true
         isSimulation = intent?.getBooleanExtra(EXTRA_IS_SIMULATION, false) ?: false
 
         val title = intent?.getStringExtra(EXTRA_TITLE)
-            ?: if (isSimulation) "Uji Pop-Up BAHAYA" else "Status BAHAYA"
+            ?: when {
+                isSimulation && isDanger -> "Uji Pop-Up BAHAYA"
+                isSimulation -> "Uji Pop-Up WASPADA"
+                isDanger -> "Status BAHAYA"
+                else -> "Status WASPADA"
+            }
         val directive = intent?.getStringExtra(EXTRA_DIRECTIVE)
-            ?: if (isSimulation) {
-                "Simulasi layar penuh berhasil tampil di atas aplikasi lain maupun layar kunci. " +
-                    "Kondisi nyata juga membunyikan sirene darurat dan LED Merah."
-            } else {
-                "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+            ?: when {
+                isSimulation && isDanger ->
+                    "Simulasi layar penuh BAHAYA berhasil tampil di atas aplikasi lain maupun layar kunci."
+                isSimulation ->
+                    "Simulasi layar penuh WASPADA berhasil tampil di atas aplikasi lain maupun layar kunci."
+                isDanger ->
+                    "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+                else ->
+                    "Terdeteksi tanda perubahan pada lereng Node-01. Pantau kondisi dan bersiap evakuasi."
             }
         val tiltLabel = bundle?.getString("tilt_label")
             ?: intent?.getStringExtra(EXTRA_TILT_LABEL)
@@ -133,14 +151,11 @@ class TerraEmergencyActivity : Activity() {
             ?: "-"
         val metaLabel = intent?.getStringExtra(EXTRA_META_LABEL)
             ?: if (isSimulation) {
-                "Node-01 · Simulasi alarm layar penuh"
+                if (isDanger) "Node-01 · Simulasi alarm BAHAYA" else "Node-01 · Simulasi peringatan WASPADA"
             } else {
                 val prev = bundle?.getString("previous_status")
-                if (prev != null) {
-                    "Node-01 · $prev -> BAHAYA · LED Merah"
-                } else {
-                    "Node-01 · Status BAHAYA · LED Merah"
-                }
+                val statusLabel = if (isDanger) "BAHAYA · LED Merah" else "WASPADA · LED Kuning"
+                if (prev != null) "Node-01 · $prev -> $statusLabel" else "Node-01 · Status $statusLabel"
             }
 
         val existing = uiHolder
@@ -152,6 +167,7 @@ class TerraEmergencyActivity : Activity() {
                 moistureLabel = moistLabel,
                 vibrationLabel = vibLabel,
                 metaLabel = metaLabel,
+                isDanger = isDanger,
                 isSimulation = isSimulation,
             )
             return
@@ -165,6 +181,7 @@ class TerraEmergencyActivity : Activity() {
             moistureLabel = moistLabel,
             vibrationLabel = vibLabel,
             metaLabel = metaLabel,
+            isDanger = isDanger,
             isSimulation = isSimulation,
             onOpenTerra = { handleOpenTerra() },
             onAcknowledge = { handleAcknowledge() },
@@ -200,17 +217,9 @@ class TerraEmergencyActivity : Activity() {
                 keyguard.requestDismissKeyguard(
                     this,
                     object : KeyguardManager.KeyguardDismissCallback() {
-                        override fun onDismissSucceeded() {
-                            launchAndFinish(openIntent)
-                        }
-
-                        override fun onDismissCancelled() {
-                            launchAndFinish(openIntent)
-                        }
-
-                        override fun onDismissError() {
-                            launchAndFinish(openIntent)
-                        }
+                        override fun onDismissSucceeded() = launchAndFinish(openIntent)
+                        override fun onDismissCancelled() = launchAndFinish(openIntent)
+                        override fun onDismissError() = launchAndFinish(openIntent)
                     },
                 )
             }.onFailure {
@@ -234,7 +243,11 @@ class TerraEmergencyActivity : Activity() {
         TerraEmergencyOverlay.stopAlarmFeedback(applicationContext)
         TerraMonitorService.cancelStatusAlerts(applicationContext)
         if (!isSimulation) {
-            TerraMonitorService.acknowledgeActiveDanger(applicationContext)
+            if (isDanger) {
+                TerraMonitorService.acknowledgeActiveDanger(applicationContext)
+            } else {
+                TerraMonitorService.acknowledgeActiveWarning(applicationContext)
+            }
         }
         finishSafely()
     }
@@ -258,6 +271,7 @@ class TerraEmergencyActivity : Activity() {
         const val EXTRA_MOISTURE_LABEL = "terra_em_moisture"
         const val EXTRA_VIBRATION_LABEL = "terra_em_vibration"
         const val EXTRA_META_LABEL = "terra_em_meta"
+        const val EXTRA_IS_DANGER = "terra_em_is_danger"
         const val EXTRA_IS_SIMULATION = "terra_em_simulation"
 
         @Volatile
@@ -274,6 +288,7 @@ class TerraEmergencyActivity : Activity() {
             moistureLabel: String,
             vibrationLabel: String,
             metaLabel: String,
+            isDanger: Boolean,
             isSimulation: Boolean,
             payloadBundle: Bundle?,
         ): Intent {
@@ -292,6 +307,7 @@ class TerraEmergencyActivity : Activity() {
                 putExtra(EXTRA_MOISTURE_LABEL, moistureLabel)
                 putExtra(EXTRA_VIBRATION_LABEL, vibrationLabel)
                 putExtra(EXTRA_META_LABEL, metaLabel)
+                putExtra(EXTRA_IS_DANGER, isDanger)
                 putExtra(EXTRA_IS_SIMULATION, isSimulation)
                 if (payloadBundle != null) {
                     putExtra(TerraMonitorService.EXTRA_ALARM_BUNDLE, payloadBundle)

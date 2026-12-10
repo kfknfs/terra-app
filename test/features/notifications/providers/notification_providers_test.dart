@@ -179,6 +179,9 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
+  Future<void> acknowledgeActiveWarning() async {}
+
+  @override
   Future<void> openOverlaySettings() async {}
 
   @override
@@ -203,7 +206,10 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }) async {}
 
   @override
-  Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => true;
+  Future<bool> scheduleTestOverlayAlarm({
+    int delaySeconds = 5,
+    String status = 'BAHAYA',
+  }) async => true;
 
   @override
   Future<void> dismissEmergencyOverlay() async {}
