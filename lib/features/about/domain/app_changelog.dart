@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.6.0';
-  static const int buildNumber = 8;
+  static const String versionName = '1.7.0';
+  static const int buildNumber = 9;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,17 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.7.0',
+    buildNumber: 9,
+    dateLabel: '10 Des 2026',
+    title: 'Pop-Up WASPADA Luar Aplikasi & Peta Lokasi GPS Real-Time',
+    changes: [
+      'Pop-up layar penuh luar aplikasi (di atas aplikasi lain & layar kunci) kini mendukung status WASPADA (amber) selain BAHAYA, lengkap dengan eskalasi mulus dan tombol uji 5 detik.',
+      'Kartu Lokasi Rangkaian di Beranda dengan pembacaan GPS real-time ESP32 (gps_lat, gps_lng, satelit), posisi GPS pengguna, serta jarak dan arah mata angin.',
+      'Modal peta interaktif OpenStreetMap (geser, zoom, fokus Node-01 & Posisi Saya) dan pintasan navigasi langsung ke Google Maps.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.6.0',
     buildNumber: 8,
