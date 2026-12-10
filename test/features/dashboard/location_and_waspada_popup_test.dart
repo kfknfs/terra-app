@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:terra/core/theme/app_theme.dart';
+import 'package:terra/features/about/presentation/about_screen.dart';
+import 'package:terra/features/auth/data/mock_auth_repository.dart';
 import 'package:terra/features/dashboard/domain/dashboard_condition.dart';
 import 'package:terra/features/dashboard/domain/dashboard_view_state.dart';
 import 'package:terra/features/dashboard/domain/realtime_telemetry.dart';
 import 'package:terra/features/dashboard/domain/terra_geo_math.dart';
 import 'package:terra/features/dashboard/domain/terra_status.dart';
+import 'package:terra/features/dashboard/presentation/dashboard_screen.dart';
 import 'package:terra/features/dashboard/presentation/widgets/dashboard_location_card.dart';
 import 'package:terra/features/dashboard/presentation/widgets/terra_location_map_sheet.dart';
 import 'package:terra/features/dashboard/providers/dashboard_providers.dart';
@@ -225,5 +228,69 @@ void main() {
 
     await tester.pump(const Duration(seconds: 5));
     expect(find.text('Tes Pop-Up WASPADA (5 dtk)'), findsOneWidget);
+  });
+
+  testWidgets('pengaturan Peta Lokasi di Beranda menyembunyikan kartu peta dan tersimpan', (tester) async {
+    final storage = InMemoryDashboardLocationCardStorage();
+    final telemetry = telemetryFor(TerraStatus.aman, at: dashboardTestNow);
+    final dashRepo = FakeDashboardRepository(telemetry: telemetry);
+    addTearDown(dashRepo.dispose);
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          dashboardRepositoryProvider.overrideWithValue(dashRepo),
+          clockProvider.overrideWithValue(() => dashboardTestNow),
+          terraLocationGatewayProvider.overrideWithValue(_RecordingLocationGateway()),
+          dashboardLocationCardStorageProvider.overrideWithValue(storage),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light,
+          home: DefaultTabController(
+            length: 2,
+            child: Scaffold(
+              body: TabBarView(
+                children: [
+                  const DashboardScreen(user: MockAuthRepository.mockUser),
+                  const AboutScreen(user: MockAuthRepository.mockUser),
+                ],
+              ),
+              bottomNavigationBar: const TabBar(
+                tabs: [Tab(text: 'TabBeranda'), Tab(text: 'TabTentang')],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    expect(
+      find.byType(DashboardLocationCard, skipOffstage: false),
+      findsOneWidget,
+    );
+    expect(storage.read(), isTrue);
+
+    await tester.tap(find.text('TabTentang'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Peta Lokasi di Beranda'), findsOneWidget);
+    expect(find.text('Tampil'), findsOneWidget);
+
+    await tester.tap(find.byType(Switch).first);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Sembunyi'), findsOneWidget);
+    expect(storage.read(), isFalse);
+
+    await tester.tap(find.text('TabBeranda'));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byType(DashboardLocationCard, skipOffstage: false),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
   });
 }

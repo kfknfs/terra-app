@@ -4,6 +4,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/config/app_config.dart';
 import '../domain/terra_geo_math.dart';
@@ -166,6 +167,71 @@ class MockTerraLocationGateway implements TerraLocationGateway {
     required double longitude,
     required String label,
   }) async => true;
+}
+
+/// Kunci penyimpanan tampilan kartu Lokasi Rangkaian & Peta di Beranda.
+const dashboardLocationCardPreferenceKey = 'terra.dashboard_location_card_visible';
+
+/// Penyimpanan status tampil/sembunyi kartu peta di Beranda.
+abstract interface class DashboardLocationCardStorage {
+  bool read();
+
+  Future<void> write(bool visible);
+}
+
+class InMemoryDashboardLocationCardStorage
+    implements DashboardLocationCardStorage {
+  InMemoryDashboardLocationCardStorage([this._visible = true]);
+
+  bool _visible;
+
+  @override
+  bool read() => _visible;
+
+  @override
+  Future<void> write(bool visible) async {
+    _visible = visible;
+  }
+}
+
+class SharedPreferencesDashboardLocationCardStorage
+    implements DashboardLocationCardStorage {
+  SharedPreferencesDashboardLocationCardStorage(this._preferences);
+
+  final SharedPreferences _preferences;
+
+  @override
+  bool read() {
+    return _preferences.getBool(dashboardLocationCardPreferenceKey) ?? true;
+  }
+
+  @override
+  Future<void> write(bool visible) {
+    return _preferences.setBool(dashboardLocationCardPreferenceKey, visible);
+  }
+}
+
+final dashboardLocationCardStorageProvider =
+    Provider<DashboardLocationCardStorage>((ref) {
+      return InMemoryDashboardLocationCardStorage();
+    });
+
+/// Kontroler tampil/sembunyi kartu Lokasi Rangkaian & Peta di Beranda.
+final dashboardLocationCardVisibleProvider =
+    NotifierProvider<DashboardLocationCardVisibilityController, bool>(
+      DashboardLocationCardVisibilityController.new,
+    );
+
+class DashboardLocationCardVisibilityController extends Notifier<bool> {
+  @override
+  bool build() => ref.read(dashboardLocationCardStorageProvider).read();
+
+  Future<void> setVisible(bool visible) async {
+    state = visible;
+    await ref.read(dashboardLocationCardStorageProvider).write(visible);
+  }
+
+  Future<void> toggle() => setVisible(!state);
 }
 
 final terraLocationGatewayProvider = Provider<TerraLocationGateway>((ref) {

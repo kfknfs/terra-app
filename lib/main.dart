@@ -10,6 +10,7 @@ import 'features/ai_agent/domain/ai_draft_storage.dart';
 import 'features/ai_agent/data/open_meteo_weather_gateway.dart';
 import 'features/ai_agent/providers/ai_agent_providers.dart';
 import 'features/ai_agent/providers/geo_companion_providers.dart';
+import 'features/dashboard/providers/location_providers.dart';
 import 'features/notifications/data/android_background_monitor_gateway.dart';
 import 'features/notifications/data/flutter_local_notification_gateway.dart';
 import 'features/notifications/domain/background_monitor_gateway.dart';
@@ -23,6 +24,8 @@ Future<void> main() async {
   WarningSoundStorage warningSoundStorage = InMemoryWarningSoundStorage();
   AiDraftStorage aiDraftStorage = InMemoryAiDraftStorage();
   GeoDockStorage geoDockStorage = InMemoryGeoDockStorage();
+  DashboardLocationCardStorage locationCardStorage =
+      InMemoryDashboardLocationCardStorage();
   BackgroundSetupPromptStorage bgPromptStorage =
       InMemoryBackgroundSetupPromptStorage();
 
@@ -32,6 +35,9 @@ Future<void> main() async {
     warningSoundStorage = SharedPreferencesWarningSoundStorage(preferences);
     aiDraftStorage = SharedPreferencesAiDraftStorage(preferences);
     geoDockStorage = SharedPreferencesGeoDockStorage(preferences);
+    locationCardStorage = SharedPreferencesDashboardLocationCardStorage(
+      preferences,
+    );
     bgPromptStorage = SharedPreferencesBackgroundSetupPromptStorage(preferences);
   } on Object catch (error) {
     debugPrint('TERRA: gagal memuat preferensi lokal: $error');
@@ -60,6 +66,9 @@ Future<void> main() async {
         warningSoundStorageProvider.overrideWithValue(warningSoundStorage),
         aiDraftStorageProvider.overrideWithValue(aiDraftStorage),
         geoDockStorageProvider.overrideWithValue(geoDockStorage),
+        dashboardLocationCardStorageProvider.overrideWithValue(
+          locationCardStorage,
+        ),
         if (!AppConfig.useMock)
           terraWeatherGatewayProvider.overrideWithValue(
             OpenMeteoWeatherGateway(
