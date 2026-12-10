@@ -220,6 +220,24 @@ class BackgroundMonitorStatusController
       _isToggling = false;
     }
   }
+
+  /// Fallback konfirmasi izin MIUI bila ROM tidak mengekspos status AppOps.
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {
+    final gateway = ref.read(backgroundMonitorGatewayProvider);
+    await gateway.setMiuiPermissionConfirmed(key: key, confirmed: confirmed);
+    if (_disposed) {
+      return;
+    }
+    if (key == 'autostart') {
+      state = state.copyWith(miuiAutostartGranted: confirmed);
+    } else if (key == 'popup') {
+      state = state.copyWith(miuiPopupPermissionGranted: confirmed);
+    }
+    await refresh();
+  }
 }
 
 /// Mengamati perubahan status Dashboard dan memicu notifikasi lokal serta

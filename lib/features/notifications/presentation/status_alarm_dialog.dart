@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -104,6 +106,11 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
         : metricColor;
 
     void dismissDialog() {
+      if (isDanger && widget.alertOverride == null) {
+        unawaited(
+          ref.read(backgroundMonitorGatewayProvider).acknowledgeActiveDanger(),
+        );
+      }
       if (Navigator.of(context).canPop()) {
         Navigator.of(context).pop();
       } else if (widget.alertOverride == null) {
@@ -221,7 +228,7 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
                                     ),
                                     Expanded(
                                       child: _AlarmMetricCell(
-                                        label: 'Kelembapan',
+                                        label: 'Kadar Air',
                                         value: alert.moistureText,
                                         valueColor: metricColor,
                                       ),
@@ -321,7 +328,8 @@ class _StatusAlarmDialogState extends ConsumerState<StatusAlarmDialog> {
                             ],
                             const SizedBox(height: 10),
                             Text(
-                              'Notifikasi sistem tetap tersimpan di bilah status Android.',
+                              'Tutup setelah memastikan kondisi aman. Alarm '
+                              'tetap siaga di latar jika status berbahaya.',
                               textAlign: TextAlign.center,
                               style: TerraTypography.caption(
                                 palette.textMuted,

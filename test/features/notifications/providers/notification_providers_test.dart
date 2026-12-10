@@ -112,6 +112,7 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   int startCount = 0;
   int stopCount = 0;
   int clearLockScreenFlagsCount = 0;
+  int acknowledgeActiveDangerCount = 0;
   int repostCurrentAlertCount = 0;
   late BackgroundMonitorStatus _currentStatus = initialStatus;
 
@@ -173,6 +174,11 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
+  Future<void> acknowledgeActiveDanger() async {
+    acknowledgeActiveDangerCount++;
+  }
+
+  @override
   Future<void> openOverlaySettings() async {}
 
   @override
@@ -183,6 +189,18 @@ class FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openNotificationSettings() async {}
+
+  @override
+  Future<void> openMiuiAutostartSettings() async {}
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {}
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {}
 
   @override
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => true;
@@ -658,5 +676,35 @@ void main() {
 
     expect(find.byType(StatusAlarmDialog), findsNothing);
     expect(bgGateway.clearLockScreenFlagsCount, 1);
+    expect(bgGateway.acknowledgeActiveDangerCount, 1);
+  });
+
+  test('BackgroundMonitorStatus.fromMap memetakan flag MIUI dan status auto-hide dengan benar', () {
+    final partialMiui = BackgroundMonitorStatus.fromMap(<Object?, Object?>{
+      'isSupported': true,
+      'isRunning': true,
+      'monitorEnabled': true,
+      'notificationsEnabled': true,
+      'overlayEnabled': true,
+      'fullScreenIntentEnabled': true,
+      'ignoringBatteryOptimizations': true,
+      'androidSdkInt': 31,
+      'isMiuiDevice': true,
+      'miuiAutostartGranted': true,
+      'miuiPopupPermissionGranted': false,
+      'miuiAutostartAutoDetected': true,
+      'miuiPopupAutoDetected': true,
+    });
+    expect(partialMiui.isMiuiDevice, isTrue);
+    expect(partialMiui.miuiAutostartGranted, isTrue);
+    expect(partialMiui.miuiPopupPermissionGranted, isFalse);
+    expect(partialMiui.hasAllMiuiPermissions, isFalse);
+    expect(partialMiui.shouldShowMiuiCard, isTrue);
+    expect(partialMiui.hasAllRecommendedPermissions, isFalse);
+
+    final fullMiui = partialMiui.copyWith(miuiPopupPermissionGranted: true);
+    expect(fullMiui.hasAllMiuiPermissions, isTrue);
+    expect(fullMiui.shouldShowMiuiCard, isFalse);
+    expect(fullMiui.hasAllRecommendedPermissions, isTrue);
   });
 }

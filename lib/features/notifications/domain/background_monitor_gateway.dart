@@ -12,6 +12,11 @@ class BackgroundMonitorStatus {
     required this.fullScreenIntentEnabled,
     required this.ignoringBatteryOptimizations,
     required this.androidSdkInt,
+    this.isMiuiDevice = false,
+    this.miuiAutostartGranted = false,
+    this.miuiPopupPermissionGranted = false,
+    this.miuiAutostartAutoDetected = false,
+    this.miuiPopupAutoDetected = false,
   });
 
   const BackgroundMonitorStatus.unsupported()
@@ -22,7 +27,12 @@ class BackgroundMonitorStatus {
       overlayEnabled = false,
       fullScreenIntentEnabled = false,
       ignoringBatteryOptimizations = false,
-      androidSdkInt = 0;
+      androidSdkInt = 0,
+      isMiuiDevice = false,
+      miuiAutostartGranted = false,
+      miuiPopupPermissionGranted = false,
+      miuiAutostartAutoDetected = false,
+      miuiPopupAutoDetected = false;
 
   final bool isSupported;
   final bool isRunning;
@@ -32,18 +42,31 @@ class BackgroundMonitorStatus {
   final bool fullScreenIntentEnabled;
   final bool ignoringBatteryOptimizations;
   final int androidSdkInt;
+  final bool isMiuiDevice;
+  final bool miuiAutostartGranted;
+  final bool miuiPopupPermissionGranted;
+  final bool miuiAutostartAutoDetected;
+  final bool miuiPopupAutoDetected;
 
   bool get needsFullScreenIntentPermission =>
       isSupported && androidSdkInt >= 34 && !fullScreenIntentEnabled;
+
+  bool get hasAllMiuiPermissions =>
+      !isMiuiDevice || (miuiAutostartGranted && miuiPopupPermissionGranted);
+
+  bool get shouldShowMiuiCard =>
+      isSupported && isMiuiDevice && !hasAllMiuiPermissions;
 
   bool get hasAllRecommendedPermissions =>
       !isSupported ||
       (notificationsEnabled &&
           overlayEnabled &&
           !needsFullScreenIntentPermission &&
-          ignoringBatteryOptimizations);
+          ignoringBatteryOptimizations &&
+          hasAllMiuiPermissions);
 
   factory BackgroundMonitorStatus.fromMap(Map<Object?, Object?> map) {
+    final isMiui = map['isMiuiDevice'] == true;
     return BackgroundMonitorStatus(
       isSupported: map['isSupported'] == true,
       isRunning: map['isRunning'] == true,
@@ -54,6 +77,13 @@ class BackgroundMonitorStatus {
       ignoringBatteryOptimizations:
           map['ignoringBatteryOptimizations'] == true,
       androidSdkInt: (map['androidSdkInt'] as num?)?.toInt() ?? 0,
+      isMiuiDevice: isMiui,
+      miuiAutostartGranted: isMiui ? map['miuiAutostartGranted'] == true : true,
+      miuiPopupPermissionGranted: isMiui
+          ? map['miuiPopupPermissionGranted'] == true
+          : true,
+      miuiAutostartAutoDetected: map['miuiAutostartAutoDetected'] == true,
+      miuiPopupAutoDetected: map['miuiPopupAutoDetected'] == true,
     );
   }
 
@@ -66,6 +96,11 @@ class BackgroundMonitorStatus {
     bool? fullScreenIntentEnabled,
     bool? ignoringBatteryOptimizations,
     int? androidSdkInt,
+    bool? isMiuiDevice,
+    bool? miuiAutostartGranted,
+    bool? miuiPopupPermissionGranted,
+    bool? miuiAutostartAutoDetected,
+    bool? miuiPopupAutoDetected,
   }) {
     return BackgroundMonitorStatus(
       isSupported: isSupported ?? this.isSupported,
@@ -78,6 +113,14 @@ class BackgroundMonitorStatus {
       ignoringBatteryOptimizations:
           ignoringBatteryOptimizations ?? this.ignoringBatteryOptimizations,
       androidSdkInt: androidSdkInt ?? this.androidSdkInt,
+      isMiuiDevice: isMiuiDevice ?? this.isMiuiDevice,
+      miuiAutostartGranted: miuiAutostartGranted ?? this.miuiAutostartGranted,
+      miuiPopupPermissionGranted:
+          miuiPopupPermissionGranted ?? this.miuiPopupPermissionGranted,
+      miuiAutostartAutoDetected:
+          miuiAutostartAutoDetected ?? this.miuiAutostartAutoDetected,
+      miuiPopupAutoDetected:
+          miuiPopupAutoDetected ?? this.miuiPopupAutoDetected,
     );
   }
 
@@ -91,7 +134,12 @@ class BackgroundMonitorStatus {
         other.overlayEnabled == overlayEnabled &&
         other.fullScreenIntentEnabled == fullScreenIntentEnabled &&
         other.ignoringBatteryOptimizations == ignoringBatteryOptimizations &&
-        other.androidSdkInt == androidSdkInt;
+        other.androidSdkInt == androidSdkInt &&
+        other.isMiuiDevice == isMiuiDevice &&
+        other.miuiAutostartGranted == miuiAutostartGranted &&
+        other.miuiPopupPermissionGranted == miuiPopupPermissionGranted &&
+        other.miuiAutostartAutoDetected == miuiAutostartAutoDetected &&
+        other.miuiPopupAutoDetected == miuiPopupAutoDetected;
   }
 
   @override
@@ -104,6 +152,11 @@ class BackgroundMonitorStatus {
     fullScreenIntentEnabled,
     ignoringBatteryOptimizations,
     androidSdkInt,
+    isMiuiDevice,
+    miuiAutostartGranted,
+    miuiPopupPermissionGranted,
+    miuiAutostartAutoDetected,
+    miuiPopupAutoDetected,
   );
 }
 
@@ -126,10 +179,17 @@ abstract interface class BackgroundMonitorGateway {
   Future<void> repostCurrentAlert();
 
   Future<void> clearLockScreenFlags();
+  Future<void> acknowledgeActiveDanger();
   Future<void> openOverlaySettings();
   Future<void> openFullScreenIntentSettings();
   Future<void> openBatteryOptimizationSettings();
   Future<void> openNotificationSettings();
+  Future<void> openMiuiAutostartSettings();
+  Future<void> openMiuiPopupPermissionSettings();
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  });
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5});
   Future<void> dismissEmergencyOverlay();
 }
@@ -169,6 +229,9 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> clearLockScreenFlags() async {}
 
   @override
+  Future<void> acknowledgeActiveDanger() async {}
+
+  @override
   Future<void> openOverlaySettings() async {}
 
   @override
@@ -179,6 +242,18 @@ class NoopBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openNotificationSettings() async {}
+
+  @override
+  Future<void> openMiuiAutostartSettings() async {}
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {}
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {}
 
   @override
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;

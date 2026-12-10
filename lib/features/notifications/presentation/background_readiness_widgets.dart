@@ -63,7 +63,9 @@ class _BackgroundPermissionSetupSheetState
     final status = ref.watch(backgroundMonitorStatusProvider);
     final gateway = ref.read(backgroundMonitorGatewayProvider);
     final coreReady =
-        status.overlayEnabled && status.ignoringBatteryOptimizations;
+        status.overlayEnabled &&
+        status.ignoringBatteryOptimizations &&
+        status.hasAllMiuiPermissions;
 
     final items = <({
       String title,
@@ -107,7 +109,7 @@ class _BackgroundPermissionSetupSheetState
       top: false,
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.84,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.90,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -214,6 +216,35 @@ class _BackgroundPermissionSetupSheetState
                         onConfigure: () => unawaited(items[i].onConfigure()),
                       ),
                     ],
+                    if (status.shouldShowMiuiCard) ...[
+                      const SizedBox(height: 10),
+                      MiuiBackgroundPermissionsCard(
+                        autostartGranted: status.miuiAutostartGranted,
+                        popupGranted: status.miuiPopupPermissionGranted,
+                        autostartAutoDetected: status.miuiAutostartAutoDetected,
+                        popupAutoDetected: status.miuiPopupAutoDetected,
+                        onOpenAutostart: () =>
+                            unawaited(gateway.openMiuiAutostartSettings()),
+                        onOpenPopupPermissions: () =>
+                            unawaited(gateway.openMiuiPopupPermissionSettings()),
+                        onToggleAutostartConfirmed: (val) => unawaited(
+                          ref
+                              .read(backgroundMonitorStatusProvider.notifier)
+                              .setMiuiPermissionConfirmed(
+                                key: 'autostart',
+                                confirmed: val,
+                              ),
+                        ),
+                        onTogglePopupConfirmed: (val) => unawaited(
+                          ref
+                              .read(backgroundMonitorStatusProvider.notifier)
+                              .setMiuiPermissionConfirmed(
+                                key: 'popup',
+                                confirmed: val,
+                              ),
+                        ),
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -288,7 +319,7 @@ class _SetupPermissionRow extends StatelessWidget {
     final palette = TerraPalette.of(context);
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 10),
+      padding: const EdgeInsets.symmetric(vertical: 8),
       child: Row(
         children: [
           Icon(
@@ -496,7 +527,7 @@ class _BackgroundOverlayTestActionState
                   const SizedBox(height: 6),
                   Text(
                     'Simulasi muncul dalam $remaining dtk. Silakan pindah ke '
-                    'aplikasi lain sekarang.',
+                    'aplikasi lain, tutup dari Recent Apps, atau kunci layar.',
                     style: TerraTypography.caption(
                       palette.textSecondary,
                       size: 11.5,
@@ -508,6 +539,235 @@ class _BackgroundOverlayTestActionState
           },
         ),
       ],
+    );
+  }
+}
+
+/// Panel panduan izin ekstra khusus perangkat Xiaomi / Redmi / POCO (MIUI/HyperOS)
+/// dengan indikator centang otomatis dari MIUI AppOps (plus fallback manual bila
+/// ROM tidak mengekspos AppOps). Kartu otomatis disembunyikan setelah kedua izin
+/// aktif seluruhnya.
+class MiuiBackgroundPermissionsCard extends StatelessWidget {
+  const MiuiBackgroundPermissionsCard({
+    super.key,
+    required this.autostartGranted,
+    required this.popupGranted,
+    required this.onOpenAutostart,
+    required this.onOpenPopupPermissions,
+    this.autostartAutoDetected = true,
+    this.popupAutoDetected = true,
+    this.onToggleAutostartConfirmed,
+    this.onTogglePopupConfirmed,
+  });
+
+  final bool autostartGranted;
+  final bool popupGranted;
+  final bool autostartAutoDetected;
+  final bool popupAutoDetected;
+  final VoidCallback onOpenAutostart;
+  final VoidCallback onOpenPopupPermissions;
+  final ValueChanged<bool>? onToggleAutostartConfirmed;
+  final ValueChanged<bool>? onTogglePopupConfirmed;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final doneCount = (autostartGranted ? 1 : 0) + (popupGranted ? 1 : 0);
+
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
+      decoration: BoxDecoration(
+        color: colors.warningSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: palette.warning.withValues(alpha: 0.35),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Icon(
+                Icons.phonelink_setup_rounded,
+                size: 16,
+                color: palette.warningText,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  'Izin Tambahan Xiaomi / MIUI',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 12.5,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(
+                '$doneCount/2',
+                style: TerraTypography.monoLabel(
+                  palette.warningText,
+                  size: 11,
+                  weight: FontWeight.w700,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Aktifkan keduanya agar layanan tidak dimatikan MIUI dan pop-up '
+            'penuh tampil di atas aplikasi lain maupun layar kunci.',
+            style: TerraTypography.caption(
+              palette.textSecondary,
+              size: 11.5,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: palette.warning.withValues(alpha: 0.22),
+          ),
+          _MiuiPermissionCheckRow(
+            title: 'Mulai Otomatis',
+            subtitle: 'Izinkan TERRA aktif otomatis di latar',
+            granted: autostartGranted,
+            canManualToggle: !autostartAutoDetected,
+            onConfigure: onOpenAutostart,
+            onManualToggle: onToggleAutostartConfirmed,
+          ),
+          Divider(
+            height: 1,
+            thickness: 1,
+            color: palette.warning.withValues(alpha: 0.22),
+          ),
+          _MiuiPermissionCheckRow(
+            title: 'Pop-Up & Layar Kunci',
+            subtitle: 'Izinkan pop-up latar & tampil di layar kunci',
+            granted: popupGranted,
+            canManualToggle: !popupAutoDetected,
+            onConfigure: onOpenPopupPermissions,
+            onManualToggle: onTogglePopupConfirmed,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MiuiPermissionCheckRow extends StatelessWidget {
+  const _MiuiPermissionCheckRow({
+    required this.title,
+    required this.subtitle,
+    required this.granted,
+    required this.canManualToggle,
+    required this.onConfigure,
+    this.onManualToggle,
+  });
+
+  final String title;
+  final String subtitle;
+  final bool granted;
+  final bool canManualToggle;
+  final VoidCallback onConfigure;
+  final ValueChanged<bool>? onManualToggle;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final checkIcon = Icon(
+      granted ? Icons.check_circle_rounded : Icons.radio_button_unchecked_rounded,
+      size: 19,
+      color: granted ? palette.safeText : palette.warningText,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 8),
+      child: Row(
+        children: [
+          if (canManualToggle && onManualToggle != null)
+            InkWell(
+              onTap: () => onManualToggle!(!granted),
+              borderRadius: BorderRadius.circular(999),
+              child: Semantics(
+                button: true,
+                checked: granted,
+                label: 'Tandai $title sudah aktif',
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: checkIcon,
+                ),
+              ),
+            )
+          else
+            Padding(
+              padding: const EdgeInsets.all(4),
+              child: checkIcon,
+            ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.bodyStrong(
+                    palette.textPrimary,
+                    size: 12.5,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  subtitle,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TerraTypography.caption(
+                    palette.textSecondary,
+                    size: 11,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          if (granted)
+            Text(
+              'Aktif',
+              style: TerraTypography.monoLabel(
+                palette.safeText,
+                size: 11,
+                weight: FontWeight.w700,
+              ),
+            )
+          else
+            OutlinedButton(
+              onPressed: onConfigure,
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(60, 44),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                foregroundColor: palette.textPrimary,
+                backgroundColor: palette.surface,
+                side: BorderSide(color: palette.line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+              ),
+              child: Text(
+                'Atur',
+                style: TerraTypography.caption(
+                  palette.textPrimary,
+                  size: 11.5,
+                ).copyWith(fontWeight: FontWeight.w700),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }

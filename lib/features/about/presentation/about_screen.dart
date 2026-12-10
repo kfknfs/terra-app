@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/config/sensor_labels.dart';
 import '../../../core/config/threshold_config.dart';
 import '../../../core/motion/terra_motion.dart';
 import '../../../core/theme/terra_palette.dart';
@@ -15,7 +16,6 @@ import '../../ai_agent/domain/geo_actions.dart';
 import '../../ai_agent/providers/geo_companion_providers.dart';
 import '../../auth/domain/app_user.dart';
 import '../../auth/providers/auth_providers.dart';
-import '../../dashboard/presentation/widgets/dashboard_card.dart';
 import '../../notifications/domain/background_monitor_gateway.dart';
 import '../../notifications/presentation/background_readiness_widgets.dart';
 import '../../notifications/providers/notification_providers.dart';
@@ -24,11 +24,29 @@ import '../../updater/presentation/app_update_dialog.dart';
 import '../../updater/providers/app_update_providers.dart';
 import '../domain/app_changelog.dart';
 
-/// Halaman Tentang & Pengaturan TERRA berstruktur 3 grup hairline ringkas:
-/// 1. Akun & aksi keluar
-/// 2. Kesiapan & Pengaturan (Tema, Pemantauan Latar otomatis triage izin, OTA)
-/// 3. Dossier Teknis & Informasi (drill-down bottom sheet untuk Kalibrasi ML,
-///    Catatan Rilis, Referensi Jurnal, dan Tim Pengembang)
+/// Indeks sub-tab aktif pada halaman Tentang:
+/// 0 = Pengaturan, 1 = Alarm & Izin, 2 = Informasi.
+/// Disimpan lewat Riverpod agar panduan Geo otomatis membuka sub-tab target.
+final aboutTabProvider = NotifierProvider<AboutTabNotifier, int>(
+  AboutTabNotifier.new,
+);
+
+class AboutTabNotifier extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void select(int index) {
+    final clamped = index.clamp(0, 2);
+    if (state != clamped) {
+      state = clamped;
+    }
+  }
+}
+
+/// Halaman Tentang & Pengaturan TERRA berstruktur 3 sub-tab ringkas:
+/// 0. Pengaturan (Tema Tampilan & Pembaruan Aplikasi OTA)
+/// 1. Alarm & Izin (Suara Peringatan, Pemantauan Latar, Izin Android, Tes Pop-Up)
+/// 2. Informasi (Perangkat Node-01 & Dossier Teknis: Kalibrasi ML, Rilis, Jurnal, Tim)
 class AboutScreen extends ConsumerStatefulWidget {
   const AboutScreen({super.key, required this.user});
 
@@ -48,6 +66,11 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     final monitorStatus = ref.watch(backgroundMonitorStatusProvider);
     final updateState = ref.watch(appUpdateControllerProvider);
     final anchors = ref.watch(geoSpotlightRegistryProvider);
+    final activeTab = ref.watch(aboutTabProvider);
+    final needsAlertAttention =
+        monitorStatus.isSupported &&
+        monitorStatus.monitorEnabled &&
+        !monitorStatus.hasAllRecommendedPermissions;
 
     return ColoredBox(
       color: palette.background,
@@ -56,7 +79,7 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
         child: ListView(
           // ignore: deprecated_member_use
           cacheExtent: 3000,
-          padding: const EdgeInsets.fromLTRB(16, 14, 16, 22),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
           children: [
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,
@@ -91,99 +114,71 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
               overflow: TextOverflow.ellipsis,
               style: TerraTypography.caption(palette.textMuted, size: 12),
             ),
-            const SizedBox(height: 16),
+            const SizedBox(height: 14),
             _AccountPlate(
               user: widget.user,
               isSigningOut: _isSigningOut,
-              onSignOut: _signOut,
+              onSignOut: _confirmAndSignOut,
             ),
-            const SizedBox(height: 16),
-            _SectionLabel(label: 'PENGATURAN & KESIAPAN'),
-            const SizedBox(height: 8),
-            _GroupedPlate(
-              children: [
-                KeyedSubtree(
-                  key: anchors[GeoTargetId.aboutThemeToggle],
-                  child: _AppearanceRow(themeMode: themeMode),
+            const SizedBox(height: 14),
+            _AboutTabBar(
+              activeIndex: activeTab,
+              hasUpdateBadge: updateState.hasAvailableUpdate,
+              hasAlertBadge: needsAlertAttention,
+              onSelected: (idx) =>
+                  ref.read(aboutTabProvider.notifier).select(idx),
+            ),
+            const SizedBox(height: 14),
+            AnimatedSwitcher(
+              duration: TerraMotion.duration(context, TerraMotion.fast),
+              switchInCurve: TerraMotion.curveOut,
+              switchOutCurve: TerraMotion.curveIn,
+              layoutBuilder: (currentChild, previousChildren) => Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  ...previousChildren,
+                  ?currentChild,
+                ],
+              ),
+              child: switch (activeTab) {
+                0 => _SettingsTabBody(
+                  key: const ValueKey<int>(0),
+                  themeMode: themeMode,
+                  updateState: updateState,
+                  themeAnchorKey: anchors[GeoTargetId.aboutThemeToggle],
                 ),
-                if (monitorStatus.isSupported)
-                  KeyedSubtree(
-                    key: anchors[GeoTargetId.aboutBackgroundMonitor],
-                    child: _BackgroundAlertSection(status: monitorStatus),
-                  ),
-                _AppUpdateSection(state: updateState),
-              ],
-            ),
-            const SizedBox(height: 12),
-            KeyedSubtree(
-              key: anchors[GeoTargetId.aboutWarningSound],
-              child: const _WarningSoundCard(),
-            ),
-            const SizedBox(height: 16),
-            _SectionLabel(label: 'DOSSIER TEKNIS & INFORMASI'),
-            const SizedBox(height: 8),
-            _GroupedPlate(
-              children: [
-                _DossierRow(
-                  icon: Icons.tune_rounded,
-                  title: 'Ambang Kalibrasi ML ESP32',
-                  subtitle:
-                      '${ThresholdConfig.tiltWaspada.round()}° / '
-                      '${ThresholdConfig.tiltBahaya.round()}°-'
-                      '${ThresholdConfig.tiltBahayaNormal.round()}° · '
-                      '${ThresholdConfig.soilBasahMaxAdc} ADC · '
-                      '${ThresholdConfig.soilLembapMaxAdc} ADC',
-                  onTap: () => _openSheet(
+                1 => _AlertsTabBody(
+                  key: const ValueKey<int>(1),
+                  monitorStatus: monitorStatus,
+                  warningSoundAnchorKey: anchors[GeoTargetId.aboutWarningSound],
+                  backgroundAnchorKey:
+                      anchors[GeoTargetId.aboutBackgroundMonitor],
+                ),
+                _ => _InfoTabBody(
+                  key: const ValueKey<int>(2),
+                  teamAnchorKey: anchors[GeoTargetId.aboutTeamInfo],
+                  onOpenCalibration: () => _openSheet(
                     context,
                     title: 'Ambang Kalibrasi ML ESP32',
                     child: const _CalibrationSheetBody(),
                   ),
-                ),
-                _DossierRow(
-                  icon: Icons.history_edu_rounded,
-                  title: 'Catatan Rilis',
-                  subtitle:
-                      '${AppVersionMeta.displayVersion} · '
-                      '${terraChangelogReleases.length} riwayat versi',
-                  onTap: () => _openSheet(
+                  onOpenChangelog: () => _openSheet(
                     context,
                     title: 'Catatan Rilis',
                     child: const _ChangelogSheetBody(),
                   ),
-                ),
-                _DossierRow(
-                  icon: Icons.menu_book_outlined,
-                  title: 'Referensi Jurnal Utama',
-                  subtitle: 'Geoscience Frontiers (2026) · Q1',
-                  onTap: () => _openSheet(
+                  onOpenReference: () => _openSheet(
                     context,
                     title: 'Referensi Jurnal Utama',
                     child: const _ReferenceSheetBody(),
                   ),
-                ),
-                _DossierRow(
-                  key: anchors[GeoTargetId.aboutTeamInfo],
-                  icon: Icons.groups_outlined,
-                  title: 'Tim Pengembang · IK-2B',
-                  subtitle: '6 anggota · Kelompok Aphelion',
-                  onTap: () => _openSheet(
+                  onOpenTeam: () => _openSheet(
                     context,
                     title: 'Tim Pengembang · IK-2B',
                     child: const _TeamSheetBody(),
                   ),
                 ),
-              ],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'POLINES · D3 Teknik Informatika · IoT Semester 3\n'
-              'Dosen: Liliek Triyono, S.T., M.Kom.',
-              textAlign: TextAlign.center,
-              style: TerraTypography.monoLabel(
-                palette.textMuted,
-                size: 10.5,
-                weight: FontWeight.w500,
-              ).copyWith(height: 1.5),
+              },
             ),
           ],
         ),
@@ -271,6 +266,24 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
     );
   }
 
+  Future<void> _confirmAndSignOut() async {
+    if (_isSigningOut) {
+      return;
+    }
+    final confirmed = await Navigator.of(context, rootNavigator: true).push<bool>(
+      TerraMotion.buildModalRoute<bool>(
+        context,
+        barrierDismissible: true,
+        barrierLabel: 'Konfirmasi keluar akun',
+        barrierAlpha: 0.62,
+        builder: (dialogContext) => const _SignOutConfirmDialog(),
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _signOut();
+    }
+  }
+
   Future<void> _signOut() async {
     if (_isSigningOut) {
       return;
@@ -302,19 +315,471 @@ class _AboutScreenState extends ConsumerState<AboutScreen> {
   }
 }
 
-class _SectionLabel extends StatelessWidget {
-  const _SectionLabel({required this.label});
-
-  final String label;
+class _SignOutConfirmDialog extends StatelessWidget {
+  const _SignOutConfirmDialog();
 
   @override
   Widget build(BuildContext context) {
     final palette = TerraPalette.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(left: 2),
-      child: Text(
-        label,
-        style: TerraTypography.eyebrow(palette.textMuted, size: 10.5),
+    return Dialog(
+      backgroundColor: palette.surface,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: BorderSide(color: palette.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 18),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              'Keluar dari TERRA?',
+              style: TerraTypography.title(palette.textPrimary, size: 17),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Pemantauan alarm latar pada perangkat ini akan dihentikan '
+              'sementara sampai Anda masuk kembali.',
+              style: TerraTypography.body(
+                palette.textSecondary,
+                size: 13,
+                height: 1.45,
+              ),
+            ),
+            const SizedBox(height: 18),
+            Row(
+              children: [
+                Expanded(
+                  child: OutlinedButton(
+                    onPressed: () => Navigator.of(context).pop(false),
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      foregroundColor: palette.textPrimary,
+                      side: BorderSide(color: palette.line),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Tetap Masuk',
+                        maxLines: 1,
+                        style: TerraTypography.bodyStrong(
+                          palette.textPrimary,
+                          size: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: FilledButton(
+                    onPressed: () => Navigator.of(context).pop(true),
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 44),
+                      backgroundColor: palette.danger,
+                      foregroundColor: palette.onDangerSolid,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                    ),
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        'Keluar Sekarang',
+                        maxLines: 1,
+                        style: TerraTypography.bodyStrong(
+                          palette.onDangerSolid,
+                          size: 12.5,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AboutTabBar extends StatelessWidget {
+  const _AboutTabBar({
+    required this.activeIndex,
+    required this.hasUpdateBadge,
+    required this.hasAlertBadge,
+    required this.onSelected,
+  });
+
+  final int activeIndex;
+  final bool hasUpdateBadge;
+  final bool hasAlertBadge;
+  final ValueChanged<int> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final tabs = [
+      (
+        label: 'Pengaturan',
+        icon: Icons.tune_rounded,
+        dotColor: hasUpdateBadge ? palette.accent : null,
+      ),
+      (
+        label: 'Alarm & Izin',
+        icon: Icons.notifications_active_outlined,
+        dotColor: hasAlertBadge ? palette.warning : null,
+      ),
+      (
+        label: 'Informasi',
+        icon: Icons.info_outline_rounded,
+        dotColor: null,
+      ),
+    ];
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: palette.line),
+      ),
+      child: Row(
+        children: [
+          for (var i = 0; i < tabs.length; i++)
+            Expanded(
+              child: _AboutTabSegment(
+                label: tabs[i].label,
+                icon: tabs[i].icon,
+                selected: activeIndex == i,
+                dotColor: tabs[i].dotColor,
+                onTap: () => onSelected(i),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AboutTabSegment extends StatelessWidget {
+  const _AboutTabSegment({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.dotColor,
+    required this.onTap,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color? dotColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    final colors = palette.dashboard;
+    final fg = selected ? palette.textPrimary : palette.textMuted;
+    final iconColor = selected ? palette.accent : palette.textMuted;
+
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: 'Tab $label',
+      child: Material(
+        type: MaterialType.transparency,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(9),
+          child: AnimatedContainer(
+            duration: TerraMotion.duration(context, TerraMotion.fast),
+            constraints: const BoxConstraints(minHeight: 42),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+            decoration: BoxDecoration(
+              color: selected ? colors.navActiveSurface : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(
+                color: selected
+                    ? palette.accent.withValues(alpha: 0.35)
+                    : Colors.transparent,
+              ),
+            ),
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: iconColor),
+                  const SizedBox(width: 5),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    style: TerraTypography.caption(fg, size: 11.5, height: 1)
+                        .copyWith(
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w500,
+                        ),
+                  ),
+                  if (dotColor != null) ...[
+                    const SizedBox(width: 4),
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: dotColor,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsTabBody extends StatelessWidget {
+  const _SettingsTabBody({
+    super.key,
+    required this.themeMode,
+    required this.updateState,
+    required this.themeAnchorKey,
+  });
+
+  final ThemeMode themeMode;
+  final AppUpdateState updateState;
+  final GlobalKey? themeAnchorKey;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupedPlate(
+          children: [
+            KeyedSubtree(
+              key: themeAnchorKey,
+              child: _AppearanceRow(themeMode: themeMode),
+            ),
+            _AppUpdateSection(state: updateState),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _AlertsTabBody extends StatelessWidget {
+  const _AlertsTabBody({
+    super.key,
+    required this.monitorStatus,
+    required this.warningSoundAnchorKey,
+    required this.backgroundAnchorKey,
+  });
+
+  final BackgroundMonitorStatus monitorStatus;
+  final GlobalKey? warningSoundAnchorKey;
+  final GlobalKey? backgroundAnchorKey;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _GroupedPlate(
+          children: [
+            KeyedSubtree(
+              key: warningSoundAnchorKey,
+              child: const _WarningSoundSection(),
+            ),
+            if (monitorStatus.isSupported)
+              KeyedSubtree(
+                key: backgroundAnchorKey,
+                child: _BackgroundAlertSection(status: monitorStatus),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.all(14),
+                child: Text(
+                  'Pemantauan latar belakang dan pop-up darurat hanya '
+                  'tersedia pada perangkat Android.',
+                  style: TerraTypography.caption(palette.textMuted, size: 12),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
+class _InfoTabBody extends StatelessWidget {
+  const _InfoTabBody({
+    super.key,
+    required this.teamAnchorKey,
+    required this.onOpenCalibration,
+    required this.onOpenChangelog,
+    required this.onOpenReference,
+    required this.onOpenTeam,
+  });
+
+  final GlobalKey? teamAnchorKey;
+  final VoidCallback onOpenCalibration;
+  final VoidCallback onOpenChangelog;
+  final VoidCallback onOpenReference;
+  final VoidCallback onOpenTeam;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const _SystemHardwarePlate(),
+        const SizedBox(height: 12),
+        _GroupedPlate(
+          children: [
+            _DossierRow(
+              icon: Icons.tune_rounded,
+              title: 'Ambang Kalibrasi ML ESP32',
+              subtitle:
+                  '${ThresholdConfig.tiltWaspada.round()}° / '
+                  '${ThresholdConfig.tiltBahaya.round()}°-'
+                  '${ThresholdConfig.tiltBahayaNormal.round()}° · '
+                  '${ThresholdConfig.soilBasahMaxAdc} ADC · '
+                  '${ThresholdConfig.soilLembapMaxAdc} ADC',
+              onTap: onOpenCalibration,
+            ),
+            _DossierRow(
+              icon: Icons.history_edu_rounded,
+              title: 'Catatan Rilis',
+              subtitle:
+                  '${AppVersionMeta.displayVersion} · '
+                  '${terraChangelogReleases.length} riwayat versi',
+              onTap: onOpenChangelog,
+            ),
+            _DossierRow(
+              icon: Icons.menu_book_outlined,
+              title: 'Referensi Jurnal Utama',
+              subtitle: 'Geoscience Frontiers (2026) · Q1',
+              onTap: onOpenReference,
+            ),
+            _DossierRow(
+              key: teamAnchorKey,
+              icon: Icons.groups_outlined,
+              title: 'Tim Pengembang · IK-2B',
+              subtitle: '6 anggota · Kelompok Aphelion',
+              onTap: onOpenTeam,
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Text(
+          'POLINES · D3 Teknik Informatika · IoT Semester 3\n'
+          'Dosen: Liliek Triyono, S.T., M.Kom.',
+          textAlign: TextAlign.center,
+          style: TerraTypography.monoLabel(
+            palette.textMuted,
+            size: 10.5,
+            weight: FontWeight.w500,
+          ).copyWith(height: 1.5),
+        ),
+      ],
+    );
+  }
+}
+
+class _SystemHardwarePlate extends StatelessWidget {
+  const _SystemHardwarePlate();
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = TerraPalette.of(context);
+    const chips = [
+      '${SensorLabels.tilt} · Kemiringan & Getaran',
+      '${SensorLabels.moisture} · Kadar Air Tanah',
+      '${SensorLabels.air} · Suhu & Udara',
+    ];
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: palette.line),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.memory_rounded, size: 16, color: palette.accent),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Text(
+                    SensorLabels.node,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TerraTypography.bodyStrong(
+                      palette.textPrimary,
+                      size: 13,
+                    ),
+                  ),
+                ),
+                Text(
+                  'ESP32',
+                  style: TerraTypography.monoLabel(
+                    palette.textMuted,
+                    size: 10.5,
+                    weight: FontWeight.w600,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final label in chips)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: palette.surfaceAlt,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(color: palette.line),
+                    ),
+                    child: Text(
+                      label,
+                      style: TerraTypography.monoLabel(
+                        palette.textSecondary,
+                        size: 10.5,
+                        weight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -496,13 +961,13 @@ class _AppearanceRow extends ConsumerWidget {
   }
 }
 
-/// Kartu toggle "Suara Peringatan".
+/// Baris pengaturan "Suara Peringatan" yang menyatu rapi di pelat Alarm & Izin.
 ///
 /// Catatan: toggle HANYA mematikan suara in-app (pemutar audio). Pop-up visual
 /// dan haptic tetap aktif. Suara notifikasi tray mengikuti channel/pengaturan
 /// sistem Android, bukan toggle ini.
-class _WarningSoundCard extends ConsumerWidget {
-  const _WarningSoundCard();
+class _WarningSoundSection extends ConsumerWidget {
+  const _WarningSoundSection();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -510,78 +975,85 @@ class _WarningSoundCard extends ConsumerWidget {
     final colors = palette.dashboard;
     final enabled = ref.watch(warningSoundEnabledProvider);
 
-    return DashboardCard(
+    return Padding(
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          DashboardSectionHeader(
-            icon: Icons.volume_up_outlined,
-            title: 'Suara Peringatan',
-            color: palette.accent,
-          ),
-          const SizedBox(height: 13),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: colors.surfaceMuted,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        'Bunyi alarm saat pop-up muncul',
-                        style: TextStyle(
-                          fontSize: 13,
-                          height: 1.25,
-                          fontWeight: FontWeight.w700,
-                          color: palette.textPrimary,
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          'Suara Peringatan',
+                          style: TerraTypography.bodyStrong(
+                            palette.textPrimary,
+                            size: 13.5,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        enabled
-                            ? 'WASPADA berbunyi sekali, BAHAYA berulang sampai '
-                                  'ditanggapi.'
-                            : 'Suara in-app mati. Pop-up dan getaran tetap '
-                                  'aktif.',
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.35,
-                          color: palette.textMuted,
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: enabled
+                                ? colors.safeSoft
+                                : palette.surfaceAlt,
+                            borderRadius: BorderRadius.circular(5),
+                          ),
+                          child: Text(
+                            enabled ? 'Aktif' : 'Senyap',
+                            maxLines: 1,
+                            style: TerraTypography.monoLabel(
+                              enabled ? palette.safeText : palette.textMuted,
+                              size: 10,
+                              weight: FontWeight.w700,
+                            ),
+                          ),
                         ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      enabled
+                          ? 'WASPADA berbunyi sekali, BAHAYA berulang sampai '
+                                'ditanggapi.'
+                          : 'Suara in-app mati. Pop-up dan getaran tetap '
+                                'aktif.',
+                      style: TerraTypography.caption(
+                        palette.textMuted,
+                        size: 11.5,
                       ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 8),
-                Switch.adaptive(
-                  value: enabled,
-                  onChanged: (value) {
-                    unawaited(
-                      ref
-                          .read(warningSoundEnabledProvider.notifier)
-                          .setEnabled(value),
-                    );
-                  },
-                ),
-              ],
-            ),
+              ),
+              const SizedBox(width: 8),
+              Switch.adaptive(
+                value: enabled,
+                onChanged: (value) {
+                  unawaited(
+                    ref
+                        .read(warningSoundEnabledProvider.notifier)
+                        .setEnabled(value),
+                  );
+                },
+              ),
+            ],
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
-            'Pengaturan ini hanya mematikan suara di dalam aplikasi. Suara '
-            'notifikasi di bilah status Android mengikuti pengaturan '
-            'channel/sistem perangkat.',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.45,
-              color: palette.textMuted,
-            ),
+            'Hanya mengatur bunyi di dalam aplikasi; notifikasi bilah status '
+            'mengikuti pengaturan Android.',
+            style: TerraTypography.caption(palette.textMuted, size: 11),
           ),
         ],
       ),
@@ -732,10 +1204,28 @@ class _BackgroundAlertSectionState
         granted: status.ignoringBatteryOptimizations,
         onConfigure: gateway.openBatteryOptimizationSettings,
       ),
+      if (status.isMiuiDevice && status.hasAllMiuiPermissions) ...[
+        (
+          title: 'Mulai Otomatis (MIUI)',
+          subtitle: 'Izinkan TERRA aktif otomatis di latar',
+          granted: status.miuiAutostartGranted,
+          onConfigure: gateway.openMiuiAutostartSettings,
+        ),
+        (
+          title: 'Pop-Up & Layar Kunci (MIUI)',
+          subtitle: 'Izinkan pop-up latar & tampil di layar kunci',
+          granted: status.miuiPopupPermissionGranted,
+          onConfigure: gateway.openMiuiPopupPermissionSettings,
+        ),
+      ],
     ];
 
-    final showList =
-        !status.hasAllRecommendedPermissions || _showGrantedPermissions;
+    final standardGranted =
+        status.notificationsEnabled &&
+        status.overlayEnabled &&
+        !status.needsFullScreenIntentPermission &&
+        status.ignoringBatteryOptimizations;
+    final showList = !standardGranted || _showGrantedPermissions;
 
     return Padding(
       padding: const EdgeInsets.all(14),
@@ -748,20 +1238,18 @@ class _BackgroundAlertSectionState
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            'Pemantauan Latar Belakang',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TerraTypography.bodyStrong(
-                              palette.textPrimary,
-                              size: 13.5,
-                            ),
+                        Text(
+                          'Pemantauan Latar Belakang',
+                          style: TerraTypography.bodyStrong(
+                            palette.textPrimary,
+                            size: 13.5,
                           ),
                         ),
-                        const SizedBox(width: 8),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 7,
@@ -860,8 +1348,44 @@ class _BackgroundAlertSectionState
               ),
             ],
           ],
+          if (status.shouldShowMiuiCard) ...[
+            const SizedBox(height: 10),
+            MiuiBackgroundPermissionsCard(
+              autostartGranted: status.miuiAutostartGranted,
+              popupGranted: status.miuiPopupPermissionGranted,
+              autostartAutoDetected: status.miuiAutostartAutoDetected,
+              popupAutoDetected: status.miuiPopupAutoDetected,
+              onOpenAutostart: () =>
+                  unawaited(gateway.openMiuiAutostartSettings()),
+              onOpenPopupPermissions: () =>
+                  unawaited(gateway.openMiuiPopupPermissionSettings()),
+              onToggleAutostartConfirmed: (val) => unawaited(
+                ref
+                    .read(backgroundMonitorStatusProvider.notifier)
+                    .setMiuiPermissionConfirmed(
+                      key: 'autostart',
+                      confirmed: val,
+                    ),
+              ),
+              onTogglePopupConfirmed: (val) => unawaited(
+                ref
+                    .read(backgroundMonitorStatusProvider.notifier)
+                    .setMiuiPermissionConfirmed(
+                      key: 'popup',
+                      confirmed: val,
+                    ),
+              ),
+            ),
+          ],
           const SizedBox(height: 10),
           BackgroundOverlayTestAction(status: status),
+          const SizedBox(height: 8),
+          Text(
+            'Pemantauan tetap siaga saat ditutup dari Recent Apps. '
+            'Paksa Henti (Force Stop) dari Pengaturan HP akan menghentikan '
+            'seluruh layanan Android sampai TERRA dibuka kembali.',
+            style: TerraTypography.caption(palette.textMuted, size: 11),
+          ),
         ],
       ),
     );

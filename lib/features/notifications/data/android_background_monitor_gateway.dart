@@ -152,6 +152,18 @@ class AndroidBackgroundMonitorGateway implements BackgroundMonitorGateway {
   }
 
   @override
+  Future<void> acknowledgeActiveDanger() async {
+    if (!_isAndroid) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<bool>('acknowledgeActiveDanger');
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal menandai alarm bahaya ditanggapi: $error');
+    }
+  }
+
+  @override
   Future<void> openOverlaySettings() => _invokeSettings('openOverlaySettings');
 
   @override
@@ -165,6 +177,32 @@ class AndroidBackgroundMonitorGateway implements BackgroundMonitorGateway {
   @override
   Future<void> openNotificationSettings() =>
       _invokeSettings('openNotificationSettings');
+
+  @override
+  Future<void> openMiuiAutostartSettings() =>
+      _invokeSettings('openMiuiAutostartSettings');
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() =>
+      _invokeSettings('openMiuiPopupPermissionSettings');
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {
+    if (!_isAndroid) {
+      return;
+    }
+    try {
+      await _channel.invokeMethod<bool>(
+        'setMiuiPermissionConfirmed',
+        <String, Object?>{'key': key, 'confirmed': confirmed},
+      );
+    } on Object catch (error) {
+      debugPrint('TERRA: gagal menyimpan status konfirmasi MIUI: $error');
+    }
+  }
 
   @override
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async {

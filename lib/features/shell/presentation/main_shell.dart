@@ -181,7 +181,8 @@ class _MainShellState extends ConsumerState<MainShell>
         latestStatus.monitorEnabled &&
         (!latestStatus.overlayEnabled ||
             !latestStatus.ignoringBatteryOptimizations ||
-            latestStatus.needsFullScreenIntentPermission);
+            latestStatus.needsFullScreenIntentPermission ||
+            !latestStatus.hasAllMiuiPermissions);
     final promptStorage = ref.read(backgroundSetupPromptStorageProvider);
     if (needsSetup &&
         !promptStorage.readHasPrompted() &&
@@ -312,6 +313,10 @@ class _MainShellState extends ConsumerState<MainShell>
       (previous, next) {
         if (next != null) {
           _selectTab(next.current.target.tabIndex);
+          final subTab = next.current.target.subTabIndex;
+          if (subTab != null) {
+            ref.read(aboutTabProvider.notifier).select(subTab);
+          }
         }
       },
     );

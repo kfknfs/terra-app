@@ -164,6 +164,9 @@ class _FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
   Future<void> clearLockScreenFlags() async {}
 
   @override
+  Future<void> acknowledgeActiveDanger() async {}
+
+  @override
   Future<void> openOverlaySettings() async {}
 
   @override
@@ -174,6 +177,18 @@ class _FakeBackgroundMonitorGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openNotificationSettings() async {}
+
+  @override
+  Future<void> openMiuiAutostartSettings() async {}
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {}
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {}
 
   @override
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;

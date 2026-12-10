@@ -4,22 +4,24 @@ import 'package:flutter/foundation.dart';
 enum GeoMarkShape { box, circle, underline, arrow }
 
 /// Elemen layar yang bisa ditunjuk Geo. [tabIndex]: 0 Dashboard, 1 Riwayat,
-/// 2 Tentang.
+/// 2 Tentang. [subTabIndex] memilih sub-tab di Tentang (0 Pengaturan,
+/// 1 Alarm & Izin, 2 Informasi) bila target berada di halaman tersebut.
 enum GeoTargetId {
   dashboardClinometer(0, 'dashboard_clinometer'),
   dashboardMetrics(0, 'dashboard_metrics'),
   dashboardTrendChart(0, 'dashboard_trend_chart'),
   historyFilter(1, 'history_filter'),
   historyExportCsv(1, 'history_export_csv'),
-  aboutThemeToggle(2, 'about_theme_toggle'),
-  aboutBackgroundMonitor(2, 'about_background_monitor'),
-  aboutWarningSound(2, 'about_warning_sound'),
-  aboutTeamInfo(2, 'about_team_info');
+  aboutThemeToggle(2, 'about_theme_toggle', subTabIndex: 0),
+  aboutBackgroundMonitor(2, 'about_background_monitor', subTabIndex: 1),
+  aboutWarningSound(2, 'about_warning_sound', subTabIndex: 1),
+  aboutTeamInfo(2, 'about_team_info', subTabIndex: 2);
 
-  const GeoTargetId(this.tabIndex, this.wireName);
+  const GeoTargetId(this.tabIndex, this.wireName, {this.subTabIndex});
 
   final int tabIndex;
   final String wireName;
+  final int? subTabIndex;
 
   static GeoTargetId? fromWire(String raw) {
     final key = raw.trim().toLowerCase();

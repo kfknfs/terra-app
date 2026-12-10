@@ -104,6 +104,9 @@ class _SlowToggleBackgroundGateway implements BackgroundMonitorGateway {
   Future<void> clearLockScreenFlags() async {}
 
   @override
+  Future<void> acknowledgeActiveDanger() async {}
+
+  @override
   Future<void> openBatteryOptimizationSettings() async {}
 
   @override
@@ -114,6 +117,18 @@ class _SlowToggleBackgroundGateway implements BackgroundMonitorGateway {
 
   @override
   Future<void> openOverlaySettings() async {}
+
+  @override
+  Future<void> openMiuiAutostartSettings() async {}
+
+  @override
+  Future<void> openMiuiPopupPermissionSettings() async {}
+
+  @override
+  Future<void> setMiuiPermissionConfirmed({
+    required String key,
+    required bool confirmed,
+  }) async {}
 
   @override
   Future<bool> scheduleTestOverlayAlarm({int delaySeconds = 5}) async => false;
@@ -423,6 +438,17 @@ void main() {
       await tester.pumpWidget(wrap(screen));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
+      expect(tester.takeException(), isNull);
+    }
+
+    // Uji seluruh 3 sub-tab Tentang di viewport sempit 360dp skala teks besar.
+    await tester.pumpWidget(
+      wrap(Scaffold(body: AboutScreen(user: MockAuthRepository.mockUser))),
+    );
+    await tester.pumpAndSettle();
+    for (final tabLabel in ['Pengaturan', 'Alarm & Izin', 'Informasi']) {
+      await tester.tap(find.text(tabLabel));
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
     }
   });

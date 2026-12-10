@@ -254,7 +254,8 @@ class FlutterLocalNotificationGateway implements LocalNotificationGateway {
       // BAHAYA tetap tampil sampai pengguna menanggapi atau membukanya.
       autoCancel: false,
       ongoing: true,
-      vibrationPattern: Int64List.fromList(const [0, 320, 140, 320, 140, 420]),
+      fullScreenIntent: true,
+      vibrationPattern: Int64List.fromList(const [0, 400, 160, 400, 160, 500]),
       styleInformation: BigTextStyleInformation(alert.body),
       category: AndroidNotificationCategory.alarm,
       visibility: NotificationVisibility.public,

@@ -15,7 +15,9 @@ import android.media.AudioAttributes
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
@@ -43,18 +45,35 @@ import kotlin.math.max
  *
  * Layanan ini hanya MEMBACA field `/realtime/status` (`AMAN`, `WASPADA`,
  * `BAHAYA`) tanpa menghitung ulang ambang sensor di aplikasi, menjaga aturan
- * Tech Spec TETAP berlaku konsisten di sisi Flutter maupun native Android.
+ * Tech Spec tetap berlaku konsisten di sisi Flutter maupun native Android.
  */
 class TerraMonitorService : Service() {
 
     private var database: FirebaseDatabase? = null
     private var realtimeRef: DatabaseReference? = null
     private var offsetRef: DatabaseReference? = null
+    private var connectedRef: DatabaseReference? = null
     private var realtimeListener: ValueEventListener? = null
     private var offsetListener: ValueEventListener? = null
+    private var connectedListener: ValueEventListener? = null
 
     @Volatile
     private var serverTimeOffsetMs: Long = 0L
+
+    @Volatile
+    private var hasServerTimeOffset: Boolean = false
+
+    @Volatile
+    private var isFirebaseConnected: Boolean = false
+
+    @Volatile
+    private var connectedAtElapsedMs: Long = 0L
+
+    @Volatile
+    private var latestSnapshot: DataSnapshot? = null
+
+    @Volatile
+    private var hasDeliveredActiveDangerInSession: Boolean = false
 
     private val numberFormat = DecimalFormat(
         "0.0",
@@ -69,11 +88,13 @@ class TerraMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        explicitStop = false
         ensureNotificationChannels(this)
         startForegroundSafely("Menjaga pemantauan Node-01 tetap aktif.")
 
         if (!isMonitorEnabled(this)) {
             Log.i(TAG, "Pemantauan latar dimatikan pengguna, menghentikan service.")
+            explicitStop = true
             stopSelf()
             return START_NOT_STICKY
         }
@@ -89,6 +110,7 @@ class TerraMonitorService : Service() {
         if (user == null) {
             Log.i(TAG, "Belum ada sesi pengguna Firebase, menghentikan service.")
             clearLastStatus(this)
+            explicitStop = true
             stopSelf()
             return START_NOT_STICKY
         }
@@ -100,37 +122,20 @@ class TerraMonitorService : Service() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        if (!isMonitorEnabled(this)) {
-            return
-        }
-        val app = ensureFirebaseApp(this) ?: return
-        val user = runCatching { FirebaseAuth.getInstance(app).currentUser }.getOrNull()
-        if (user == null) {
-            return
-        }
-        // Jadwalkan restart singkat bila OEM (seperti MIUI) menghentikan service saat swipe Recent Apps.
-        val restartIntent = Intent(this, TerraMonitorRestartReceiver::class.java).apply {
-            action = ACTION_RESTART_MONITOR
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            this,
-            RESTART_REQUEST_CODE,
-            restartIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-        val alarmManager = getSystemService(Context.ALARM_SERVICE) as? AlarmManager
-        alarmManager?.set(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            SystemClock.elapsedRealtime() + 1500L,
-            pendingIntent,
-        )
+        scheduleServiceRestartIfNeeded(this, delayMs = 1500L)
     }
 
     override fun onDestroy() {
         isRunning = false
         detachFirebaseListeners()
-        TerraEmergencyOverlay.cancelPendingSimulation()
-        TerraEmergencyOverlay.dismiss(this)
+        // Jangan batalkan simulasi uji yang dijadwalkan AlarmManager saat task diswipe,
+        // tetapi tetap bersihkan overlay bila layanan dihentikan secara eksplisit.
+        if (explicitStop) {
+            TerraEmergencyOverlay.dismiss(this)
+            TerraEmergencyActivity.finishIfShowing()
+        } else {
+            scheduleServiceRestartIfNeeded(this, delayMs = 2500L)
+        }
         super.onDestroy()
     }
 
@@ -166,12 +171,39 @@ class TerraMonitorService : Service() {
         runCatching { db.setPersistenceEnabled(true) }
         database = db
 
+        val connRef = db.getReference(".info/connected")
+        val connListener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val connected = snapshot.getValue(Boolean::class.java) == true
+                isFirebaseConnected = connected
+                if (connected) {
+                    connectedAtElapsedMs = SystemClock.elapsedRealtime()
+                    latestSnapshot?.let { handleRealtimeSnapshot(it) }
+                } else {
+                    connectedAtElapsedMs = 0L
+                    hasServerTimeOffset = false
+                    updateOngoingNotification("Node-01 · Menyambungkan ulang Firebase")
+                }
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.w(TAG, "Gagal membaca .info/connected: ${error.message}")
+            }
+        }
+        connRef.addValueEventListener(connListener)
+        connectedRef = connRef
+        connectedListener = connListener
+
         val offRef = db.getReference(".info/serverTimeOffset")
         val offListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
                 val raw = snapshot.value
                 if (raw is Number) {
                     serverTimeOffsetMs = raw.toLong()
+                    if (isFirebaseConnected) {
+                        hasServerTimeOffset = true
+                        latestSnapshot?.let { handleRealtimeSnapshot(it) }
+                    }
                 }
             }
 
@@ -187,6 +219,7 @@ class TerraMonitorService : Service() {
         runCatching { rtRef.keepSynced(true) }
         val rtListener = object : ValueEventListener {
             override fun onDataChange(snapshot: DataSnapshot) {
+                latestSnapshot = snapshot
                 handleRealtimeSnapshot(snapshot)
             }
 
@@ -211,14 +244,31 @@ class TerraMonitorService : Service() {
         if (offRef != null && offListener != null) {
             offRef.removeEventListener(offListener)
         }
+        val connRef = connectedRef
+        val connListener = connectedListener
+        if (connRef != null && connListener != null) {
+            connRef.removeEventListener(connListener)
+        }
         realtimeRef = null
         realtimeListener = null
         offsetRef = null
         offsetListener = null
+        connectedRef = null
+        connectedListener = null
+        latestSnapshot = null
+        isFirebaseConnected = false
+        connectedAtElapsedMs = 0L
+        hasServerTimeOffset = false
         database = null
     }
 
     private fun handleRealtimeSnapshot(snapshot: DataSnapshot) {
+        // Hindari memicu alarm dari cache disk lama sebelum soket RTDB tersambung.
+        if (!isFirebaseConnected) {
+            updateOngoingNotification("Node-01 · Menyambungkan ke Firebase")
+            return
+        }
+
         val rawStatus = snapshot.child("status").value
             ?.toString()
             ?.trim()
@@ -239,7 +289,20 @@ class TerraMonitorService : Service() {
         val timestampMs = (snapshot.child("timestamp").value as? Number)?.toLong() ?: 0L
         val serverNowMs = System.currentTimeMillis() + serverTimeOffsetMs
         val ageMs = serverNowMs - timestampMs
-        if (timestampMs <= 0L || ageMs > DATA_STALE_AFTER_MS) {
+        if (timestampMs <= 0L) {
+            updateOngoingNotification("Node-01 · Menunggu waktu sensor")
+            return
+        }
+        if (ageMs > DATA_STALE_AFTER_MS) {
+            // Bila offset waktu server belum tiba, tunggu singkat agar listener
+            // serverTimeOffset menyelaraskan jam perangkat lalu mengevaluasi ulang.
+            val offsetSettled = hasServerTimeOffset ||
+                (connectedAtElapsedMs > 0L &&
+                    SystemClock.elapsedRealtime() - connectedAtElapsedMs >= 2000L)
+            if (!offsetSettled) {
+                updateOngoingNotification("Node-01 · Menyelaraskan waktu server")
+                return
+            }
             updateOngoingNotification("Node-01 · Data usang (>10 dtk)")
             return
         }
@@ -252,6 +315,8 @@ class TerraMonitorService : Service() {
         val soilRawAdc = (snapshot.child("soil_raw_adc").value as? Number)?.toInt()
         val soilZone = snapshot.child("soil_zone").value?.toString()?.trim()?.uppercase(Locale.ROOT)
         val vibDelta = (snapshot.child("vibration_delta").value as? Number)?.toDouble()
+        val airTemp = (snapshot.child("air_temp").value as? Number)?.toDouble()
+        val airHumidity = (snapshot.child("air_humidity").value as? Number)?.toDouble()
         val ledBlue = (snapshot.child("led_blue").value as? Number)?.toInt()
         val ledYellow = (snapshot.child("led_yellow").value as? Number)?.toInt()
         val ledRed = (snapshot.child("led_red").value as? Number)?.toInt()
@@ -260,7 +325,7 @@ class TerraMonitorService : Service() {
         val effectiveTilt = computeEffectiveTilt(roll, pitch)
         val tiltLabel = if (effectiveTilt != null) "${numberFormat.format(effectiveTilt)}°" else "-"
         val moistLabel = if (moisture != null) "${numberFormat.format(moisture)}%" else "-"
-        updateOngoingNotification("Node-01 · $status ($tiltLabel, lembap $moistLabel)")
+        updateOngoingNotification("Node-01 · $status ($tiltLabel, kadar air $moistLabel)")
 
         val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val previousStatus = prefs.getString(KEY_LAST_LIVE_STATUS, null)
@@ -268,11 +333,21 @@ class TerraMonitorService : Service() {
 
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
         if (status == "AMAN") {
-            prefs.edit().remove(KEY_LAST_ALERT_PAYLOAD).apply()
+            hasDeliveredActiveDangerInSession = false
+            prefs.edit()
+                .remove(KEY_LAST_ALERT_PAYLOAD)
+                .putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
+                .apply()
             TerraEmergencyOverlay.dismiss(this)
+            TerraEmergencyActivity.finishIfShowing()
             manager?.cancel(WASPADA_NOTIF_ID)
             manager?.cancel(BAHAYA_NOTIF_ID)
             return
+        }
+
+        if (status == "WASPADA") {
+            hasDeliveredActiveDangerInSession = false
+            prefs.edit().putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false).apply()
         }
 
         // Simpan snapshot terbaru agar layanan bisa memposting ulang peringatan
@@ -290,6 +365,8 @@ class TerraMonitorService : Service() {
             soilRawAdc = soilRawAdc,
             soilZone = soilZone,
             vibDelta = vibDelta,
+            airTemp = airTemp,
+            airHumidity = airHumidity,
             ledBlue = ledBlue,
             ledYellow = ledYellow,
             ledRed = ledRed,
@@ -301,20 +378,45 @@ class TerraMonitorService : Service() {
             .putString(KEY_LAST_ALERT_PAYLOAD, bundleToJson(payloadBundle))
             .apply()
 
-        // Saat aplikasi berada di depan (foreground), MainShell & StatusAlertCoordinator Flutter yang menangani pop-up dan notif.
+        // Saat aplikasi berada di depan (foreground), MainShell & StatusAlertCoordinator
+        // Flutter menangani pop-up dan audio in-app.
         if (isAppForeground) {
             return
         }
 
+        val isDangerAcknowledged = prefs.getBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
         if (previousStatus == status) {
-            if (status == "BAHAYA" && TerraEmergencyOverlay.isShowing) {
-                val vibLabel = formatVibration(vibDelta)
-                TerraEmergencyOverlay.updateIfShowing(
-                    tiltLabel = tiltLabel,
-                    moistureLabel = moistLabel,
-                    vibrationLabel = vibLabel,
-                    metaLabel = "Node-01 · LED Merah · Buzzer Aktif",
-                )
+            if (status == "BAHAYA") {
+                val vibLabel = formatVibrationLabel(vibDelta)
+                val metaLabel = "Node-01 · LED Merah · Buzzer Aktif"
+                if (TerraEmergencyOverlay.isShowing || TerraEmergencyActivity.isShowing) {
+                    TerraEmergencyOverlay.updateIfShowing(
+                        tiltLabel = tiltLabel,
+                        moistureLabel = moistLabel,
+                        vibrationLabel = vibLabel,
+                        metaLabel = metaLabel,
+                    )
+                    TerraEmergencyActivity.updateIfShowing(
+                        tiltLabel = tiltLabel,
+                        moistureLabel = moistLabel,
+                        vibrationLabel = vibLabel,
+                        metaLabel = metaLabel,
+                    )
+                    return
+                }
+                // Bila service baru saja hidup ulang setelah swipe-kill/reboot dan
+                // BAHAYA belum ditanggapi pengguna, tetap tampilkan alarm penuh.
+                if (!isDangerAcknowledged && !hasDeliveredActiveDangerInSession) {
+                    hasDeliveredActiveDangerInSession = true
+                    postStatusAlert(
+                        context = this,
+                        status = status,
+                        previousStatus = null,
+                        payloadBundle = payloadBundle,
+                        launchUi = true,
+                        isSimulation = false,
+                    )
+                }
             }
             return
         }
@@ -324,12 +426,18 @@ class TerraMonitorService : Service() {
             return
         }
 
+        if (status == "BAHAYA") {
+            prefs.edit().putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false).apply()
+            hasDeliveredActiveDangerInSession = true
+        }
+
         postStatusAlert(
             context = this,
             status = status,
             previousStatus = previousStatus,
             payloadBundle = payloadBundle,
             launchUi = true,
+            isSimulation = false,
         )
     }
 
@@ -346,6 +454,8 @@ class TerraMonitorService : Service() {
         soilRawAdc: Int?,
         soilZone: String?,
         vibDelta: Double?,
+        airTemp: Double?,
+        airHumidity: Double?,
         ledBlue: Int?,
         ledYellow: Int?,
         ledRed: Int?,
@@ -366,6 +476,8 @@ class TerraMonitorService : Service() {
             if (soilRawAdc != null) putInt("soil_raw_adc", soilRawAdc)
             if (soilZone != null) putString("soil_zone", soilZone)
             if (vibDelta != null) putDouble("vibration_delta", vibDelta)
+            if (airTemp != null) putDouble("air_temp", airTemp)
+            if (airHumidity != null) putDouble("air_humidity", airHumidity)
             if (ledBlue != null) putInt("led_blue", ledBlue)
             if (ledYellow != null) putInt("led_yellow", ledYellow)
             if (ledRed != null) putInt("led_red", ledRed)
@@ -412,14 +524,17 @@ class TerraMonitorService : Service() {
 
     companion object {
         private const val TAG = "TerraMonitorService"
+        private val mainHandler = Handler(Looper.getMainLooper())
+        private val testTriggerLock = Any()
 
-        /** Format getaran untuk kartu overlay darurat, aman dipakai lintas thread. */
-        private fun formatVibration(value: Double?): String {
+        /** Format getaran untuk kartu overlay & layar darurat, aman dipakai lintas thread. */
+        fun formatVibrationLabel(value: Double?): String {
             if (value == null || value.isNaN()) {
                 return "-"
             }
             return String.format(Locale.forLanguageTag("id-ID"), "%.2f g", value)
         }
+
         private const val DEFAULT_RTDB_URL =
             "https://terra-aphelion-iot-default-rtdb.asia-southeast1.firebasedatabase.app"
         private const val DATA_STALE_AFTER_MS = 10_000L
@@ -429,6 +544,10 @@ class TerraMonitorService : Service() {
         const val KEY_MONITOR_ENABLED = "monitor_enabled"
         const val KEY_LAST_LIVE_STATUS = "last_live_status"
         const val KEY_LAST_ALERT_PAYLOAD = "last_alert_payload"
+        const val KEY_BAHAYA_ACKNOWLEDGED = "bahaya_acknowledged"
+        private const val KEY_MIUI_AUTOSTART_CONFIRMED = "miui_autostart_confirmed"
+        private const val KEY_MIUI_POPUP_CONFIRMED = "miui_popup_confirmed"
+        private const val KEY_PENDING_TEST_TOKEN = "pending_test_alarm_token"
 
         const val CHANNEL_MONITOR_ID = "terra_monitor_service_v1"
         const val CHANNEL_WASPADA_ID = "terra_alert_waspada_v2"
@@ -440,11 +559,14 @@ class TerraMonitorService : Service() {
         const val WASPADA_NOTIF_ID = 1001
         const val BAHAYA_NOTIF_ID = 1002
         private const val RESTART_REQUEST_CODE = 9091
+        private const val TEST_ALARM_REQUEST_CODE = 9092
 
         const val ACTION_RESTART_MONITOR = "com.aphelion.terra.ACTION_RESTART_MONITOR"
+        const val ACTION_TEST_EMERGENCY_ALARM = "com.aphelion.terra.ACTION_TEST_EMERGENCY_ALARM"
         const val ACTION_EMERGENCY_ALARM = "com.aphelion.terra.ACTION_EMERGENCY_ALARM"
         const val EXTRA_EMERGENCY_ALARM = "terra_emergency_alarm"
         const val EXTRA_ALARM_BUNDLE = "terra_alarm_bundle"
+        const val EXTRA_TEST_TOKEN = "terra_test_token"
 
         private val ALERT_STRING_KEYS = arrayOf(
             "status",
@@ -460,6 +582,8 @@ class TerraMonitorService : Service() {
             "tilt_med_2s",
             "moisture",
             "vibration_delta",
+            "air_temp",
+            "air_humidity",
         )
         private val ALERT_INT_KEYS = arrayOf(
             "soil_raw_adc",
@@ -476,6 +600,9 @@ class TerraMonitorService : Service() {
         @Volatile
         var isAppForeground: Boolean = false
 
+        @Volatile
+        private var explicitStop: Boolean = false
+
         fun isMonitorEnabled(context: Context): Boolean {
             return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .getBoolean(KEY_MONITOR_ENABLED, true)
@@ -488,6 +615,30 @@ class TerraMonitorService : Service() {
                 .apply()
         }
 
+        fun isMiuiAutostartConfirmed(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MIUI_AUTOSTART_CONFIRMED, false)
+        }
+
+        fun setMiuiAutostartConfirmed(context: Context, confirmed: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIUI_AUTOSTART_CONFIRMED, confirmed)
+                .apply()
+        }
+
+        fun isMiuiPopupConfirmed(context: Context): Boolean {
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .getBoolean(KEY_MIUI_POPUP_CONFIRMED, false)
+        }
+
+        fun setMiuiPopupConfirmed(context: Context, confirmed: Boolean) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIUI_POPUP_CONFIRMED, confirmed)
+                .apply()
+        }
+
         fun startIfAllowed(context: Context): Boolean {
             if (!isMonitorEnabled(context)) {
                 return false
@@ -497,10 +648,13 @@ class TerraMonitorService : Service() {
             if (user == null) {
                 return false
             }
+            explicitStop = false
             val serviceIntent = Intent(context, TerraMonitorService::class.java)
             return runCatching {
                 ContextCompat.startForegroundService(context, serviceIntent)
                 true
+            }.onFailure { err ->
+                Log.w(TAG, "Gagal memulai TerraMonitorService di latar: ${err.message}")
             }.getOrDefault(false)
         }
 
@@ -509,14 +663,28 @@ class TerraMonitorService : Service() {
                 .edit()
                 .remove(KEY_LAST_LIVE_STATUS)
                 .remove(KEY_LAST_ALERT_PAYLOAD)
+                .putBoolean(KEY_BAHAYA_ACKNOWLEDGED, false)
                 .apply()
         }
 
         fun stopService(context: Context, clearStatus: Boolean = false) {
+            explicitStop = true
             if (clearStatus) {
                 clearLastStatus(context)
             }
+            cancelScheduledRestart(context)
             context.stopService(Intent(context, TerraMonitorService::class.java))
+        }
+
+        /** Menandai kondisi BAHAYA aktif sudah ditanggapi pengguna ("Saya Mengerti"). */
+        fun acknowledgeActiveDanger(context: Context) {
+            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_BAHAYA_ACKNOWLEDGED, true)
+                .apply()
+            cancelStatusAlerts(context)
+            TerraEmergencyOverlay.dismiss(context)
+            TerraEmergencyActivity.finishIfShowing()
         }
 
         /** Membatalkan notifikasi tray WASPADA/BAHAYA yang masih tampil. */
@@ -526,6 +694,151 @@ class TerraMonitorService : Service() {
                     ?: return
             manager.cancel(WASPADA_NOTIF_ID)
             manager.cancel(BAHAYA_NOTIF_ID)
+        }
+
+        /**
+         * Menjadwalkan simulasi alarm darurat penuh via AlarmManager + fallback timer
+         * sehingga tetap muncul meski aplikasi diswipe dari Recent Apps atau layar dikunci.
+         */
+        fun scheduleTestEmergencyAlarm(context: Context, delaySeconds: Int) {
+            val appContext = context.applicationContext
+            val clampedSec = delaySeconds.coerceIn(1, 30)
+            val delayMs = clampedSec * 1000L
+            val token = System.currentTimeMillis()
+
+            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                .edit()
+                .putLong(KEY_PENDING_TEST_TOKEN, token)
+                .apply()
+
+            val alarmIntent = Intent(appContext, TerraMonitorRestartReceiver::class.java).apply {
+                action = ACTION_TEST_EMERGENCY_ALARM
+                putExtra(EXTRA_TEST_TOKEN, token)
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                appContext,
+                TEST_ALARM_REQUEST_CODE,
+                alarmIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val alarmManager = appContext.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            val triggerAt = SystemClock.elapsedRealtime() + delayMs
+            if (alarmManager != null) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    alarmManager.setAndAllowWhileIdle(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent,
+                    )
+                } else {
+                    alarmManager.set(
+                        AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                        triggerAt,
+                        pendingIntent,
+                    )
+                }
+            }
+
+            // Cadangan in-process agar tembakan tepat 5,0 detik bila proses masih hidup.
+            mainHandler.postDelayed(
+                { triggerScheduledTestAlarm(appContext, token) },
+                delayMs,
+            )
+        }
+
+        /** Memicu simulasi uji alarm penuh tepat satu kali untuk [token] terjadwal. */
+        fun triggerScheduledTestAlarm(context: Context, token: Long) {
+            val appContext = context.applicationContext
+            synchronized(testTriggerLock) {
+                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                val expected = prefs.getLong(KEY_PENDING_TEST_TOKEN, -1L)
+                if (token > 0L && expected != token) {
+                    return
+                }
+                if (expected <= 0L) {
+                    return
+                }
+                prefs.edit().remove(KEY_PENDING_TEST_TOKEN).apply()
+            }
+
+            ensureNotificationChannels(appContext)
+            val nowMs = System.currentTimeMillis()
+            val simBundle = Bundle().apply {
+                putString("status", "BAHAYA")
+                putString("previous_status", "WASPADA")
+                putString("tilt_label", "16,8°")
+                putString("moist_label", "84,2%")
+                putDouble("roll", 16.8)
+                putDouble("pitch", -4.2)
+                putDouble("moisture", 84.2)
+                putDouble("vibration_delta", 0.42)
+                putInt("led_red", 1)
+                putInt("buzzer_active", 1)
+                putLong("timestamp", nowMs)
+                putLong("triggered_at_ms", nowMs)
+            }
+            postStatusAlert(
+                context = appContext,
+                status = "BAHAYA",
+                previousStatus = "WASPADA",
+                payloadBundle = simBundle,
+                launchUi = true,
+                isSimulation = true,
+            )
+        }
+
+        /**
+         * Menjadwalkan hidup ulang service lewat `setAndAllowWhileIdle` apabila OEM
+         * (seperti MIUI) membunuh proses saat pengguna menyapu Recent Apps.
+         */
+        fun scheduleServiceRestartIfNeeded(context: Context, delayMs: Long) {
+            if (explicitStop || !isMonitorEnabled(context)) {
+                return
+            }
+            val app = ensureFirebaseApp(context) ?: return
+            val user = runCatching { FirebaseAuth.getInstance(app).currentUser }.getOrNull()
+            if (user == null) {
+                return
+            }
+            val restartIntent = Intent(context, TerraMonitorRestartReceiver::class.java).apply {
+                action = ACTION_RESTART_MONITOR
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                RESTART_REQUEST_CODE,
+                restartIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+                ?: return
+            val triggerAt = SystemClock.elapsedRealtime() + delayMs
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pendingIntent,
+                )
+            } else {
+                alarmManager.set(
+                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                    triggerAt,
+                    pendingIntent,
+                )
+            }
+        }
+
+        private fun cancelScheduledRestart(context: Context) {
+            val restartIntent = Intent(context, TerraMonitorRestartReceiver::class.java).apply {
+                action = ACTION_RESTART_MONITOR
+            }
+            val pendingIntent = PendingIntent.getBroadcast(
+                context,
+                RESTART_REQUEST_CODE,
+                restartIntent,
+                PendingIntent.FLAG_NO_CREATE or PendingIntent.FLAG_IMMUTABLE,
+            ) ?: return
+            val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+            alarmManager?.cancel(pendingIntent)
         }
 
         /**
@@ -549,8 +862,31 @@ class TerraMonitorService : Service() {
                 previousStatus = payloadBundle.getString("previous_status"),
                 payloadBundle = payloadBundle,
                 launchUi = false,
+                isSimulation = false,
             )
             return true
+        }
+
+        /**
+         * Mengganti notifikasi BAHAYA menjadi senyap tanpa `FLAG_INSISTENT` segera
+         * setelah [TerraEmergencyActivity] tampil penuh, sehingga sirene tunggal
+         * hanya berasal dari layar darurat tanpa suara ganda.
+         */
+        fun silenceActiveDangerNotification(context: Context) {
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val payloadBundle =
+                jsonToBundle(prefs.getString(KEY_LAST_ALERT_PAYLOAD, null)) ?: return
+            if (payloadBundle.getString("status") != "BAHAYA") {
+                return
+            }
+            notifyDangerStatus(
+                context = context,
+                previousStatus = payloadBundle.getString("previous_status"),
+                payloadBundle = payloadBundle,
+                silent = true,
+                attachFullScreenIntent = false,
+                isSimulation = false,
+            )
         }
 
         private fun postStatusAlert(
@@ -559,143 +895,314 @@ class TerraMonitorService : Service() {
             previousStatus: String?,
             payloadBundle: Bundle,
             launchUi: Boolean,
+            isSimulation: Boolean,
         ) {
             val isDanger = status == "BAHAYA"
-            val notifId = if (isDanger) BAHAYA_NOTIF_ID else WASPADA_NOTIF_ID
-            val supersededId = if (isDanger) WASPADA_NOTIF_ID else BAHAYA_NOTIF_ID
-            val channelId = if (isDanger) CHANNEL_BAHAYA_ID else CHANNEL_WASPADA_ID
+            if (!isDanger) {
+                notifyWaspadaStatus(context, previousStatus, payloadBundle)
+                return
+            }
 
-            val alarmIntent = Intent(context, MainActivity::class.java).apply {
-                action = ACTION_EMERGENCY_ALARM
+            if (!launchUi) {
+                notifyDangerStatus(
+                    context = context,
+                    previousStatus = previousStatus,
+                    payloadBundle = payloadBundle,
+                    silent = false,
+                    attachFullScreenIntent = false,
+                    isSimulation = isSimulation,
+                )
+                return
+            }
+
+            acquireBriefWakeLock(context)
+            val canOverlay = TerraEmergencyOverlay.canDrawOverlays(context)
+            val powerManager =
+                context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val keyguardManager =
+                context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
+            val screenInteractive = powerManager?.isInteractive ?: true
+            val isLocked = keyguardManager?.isKeyguardLocked ?: false
+
+            val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
+            val moistLabel = payloadBundle.getString("moist_label") ?: "-"
+            val vibration = payloadBundle.getDouble("vibration_delta", Double.NaN)
+            val vibLabel = formatVibrationLabel(vibration)
+            val title = if (isSimulation) "Uji Pop-Up BAHAYA" else "Status BAHAYA"
+            val directive = if (isSimulation) {
+                "Simulasi layar penuh berhasil tampil di atas aplikasi lain. " +
+                    "Kondisi nyata juga membunyikan sirene darurat dan LED Merah."
+            } else {
+                "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+            }
+            val metaLabel = if (isSimulation) {
+                "Node-01 · Simulasi uji pop-up darurat"
+            } else if (previousStatus != null) {
+                "Node-01 · $previousStatus -> BAHAYA · LED Merah"
+            } else {
+                "Node-01 · Status BAHAYA · LED Merah"
+            }
+            val openTerraIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation)
+
+            // Saat layar menyala & tidak terkunci serta izin overlay aktif:
+            // tampilkan overlay layar penuh langsung di atas aplikasi lain, dengan
+            // notifikasi bilah status senyap agar sirene tunggal tidak menggema.
+            if (canOverlay && screenInteractive && !isLocked) {
+                notifyDangerStatus(
+                    context = context,
+                    previousStatus = previousStatus,
+                    payloadBundle = payloadBundle,
+                    silent = true,
+                    attachFullScreenIntent = false,
+                    isSimulation = isSimulation,
+                )
+                TerraEmergencyOverlay.show(
+                    context = context,
+                    title = title,
+                    directive = directive,
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = vibLabel,
+                    metaLabel = metaLabel,
+                    isSimulation = isSimulation,
+                    openTerraIntent = openTerraIntent,
+                    onAttachFailed = {
+                        // Fallback bila MIUI/OEM menolak pemasangan WindowManager overlay:
+                        // kirim notifikasi penuh (Full-Screen Intent) + buka Activity darurat.
+                        dispatchFullScreenEmergencyActivity(
+                            context = context,
+                            previousStatus = previousStatus,
+                            payloadBundle = payloadBundle,
+                            title = title,
+                            directive = directive,
+                            tiltLabel = tiltLabel,
+                            moistLabel = moistLabel,
+                            vibLabel = vibLabel,
+                            metaLabel = metaLabel,
+                            isSimulation = isSimulation,
+                        )
+                    },
+                )
+                return
+            }
+
+            // Saat layar mati/terkunci atau izin overlay belum aktif:
+            // bangunkan layar lewat Notification Full-Screen Intent ke TerraEmergencyActivity
+            // (native tanpa Flutter Engine agar tampil seketika di atas lock screen).
+            TerraEmergencyOverlay.dismiss(context)
+            dispatchFullScreenEmergencyActivity(
+                context = context,
+                previousStatus = previousStatus,
+                payloadBundle = payloadBundle,
+                title = title,
+                directive = directive,
+                tiltLabel = tiltLabel,
+                moistLabel = moistLabel,
+                vibLabel = vibLabel,
+                metaLabel = metaLabel,
+                isSimulation = isSimulation,
+            )
+        }
+
+        private fun dispatchFullScreenEmergencyActivity(
+            context: Context,
+            previousStatus: String?,
+            payloadBundle: Bundle,
+            title: String,
+            directive: String,
+            tiltLabel: String,
+            moistLabel: String,
+            vibLabel: String,
+            metaLabel: String,
+            isSimulation: Boolean,
+        ) {
+            val emergencyActivityIntent = TerraEmergencyActivity.buildIntent(
+                context = context,
+                title = title,
+                directive = directive,
+                tiltLabel = tiltLabel,
+                moistureLabel = moistLabel,
+                vibrationLabel = vibLabel,
+                metaLabel = metaLabel,
+                isSimulation = isSimulation,
+                payloadBundle = payloadBundle,
+            )
+            notifyDangerStatus(
+                context = context,
+                previousStatus = previousStatus,
+                payloadBundle = payloadBundle,
+                silent = false,
+                attachFullScreenIntent = true,
+                isSimulation = isSimulation,
+                customFullScreenIntent = emergencyActivityIntent,
+            )
+            // Coba luncurkan langsung pula apabila OS mengizinkan (mis. layanan aktif / OEM).
+            runCatching { context.startActivity(emergencyActivityIntent) }
+                .onFailure { err ->
+                    Log.w(TAG, "Full-screen intent diandalkan karena BAL: ${err.message}")
+                }
+        }
+
+        private fun notifyWaspadaStatus(
+            context: Context,
+            previousStatus: String?,
+            payloadBundle: Bundle,
+        ) {
+            val openIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation = false)
+            val contentPendingIntent = PendingIntent.getActivity(
+                context,
+                WASPADA_NOTIF_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
+            val moistLabel = payloadBundle.getString("moist_label") ?: "-"
+            val prefix = if (previousStatus != null) {
+                "Node-01 berubah dari $previousStatus ke WASPADA"
+            } else {
+                "Node-01 dalam kondisi WASPADA"
+            }
+            val body = "$prefix (kemiringan $tiltLabel, kadar air $moistLabel). Pantau lereng dan siap evakuasi."
+            val soundUri = Uri.parse("android.resource://${context.packageName}/${R.raw.alert_waspada}")
+
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(BAHAYA_NOTIF_ID)
+
+            val notification = NotificationCompat.Builder(context, CHANNEL_WASPADA_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("TERRA · Status WASPADA")
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setColor(Color.parseColor("#D97706"))
+                .setAutoCancel(true)
+                .setOngoing(false)
+                .setOnlyAlertOnce(false)
+                .setContentIntent(contentPendingIntent)
+                .setVibrate(longArrayOf(0L, 220L, 140L, 220L))
+                .setSound(soundUri)
+                .build()
+
+            manager?.notify(WASPADA_NOTIF_ID, notification)
+        }
+
+        private fun notifyDangerStatus(
+            context: Context,
+            previousStatus: String?,
+            payloadBundle: Bundle,
+            silent: Boolean,
+            attachFullScreenIntent: Boolean,
+            isSimulation: Boolean,
+            customFullScreenIntent: Intent? = null,
+        ) {
+            val openIntent = buildOpenTerraIntent(context, payloadBundle, isSimulation)
+            val contentPendingIntent = PendingIntent.getActivity(
+                context,
+                BAHAYA_NOTIF_ID,
+                openIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
+            val moistLabel = payloadBundle.getString("moist_label") ?: "-"
+            val title = if (isSimulation) "TERRA · Uji Alarm BAHAYA" else "TERRA · Status BAHAYA"
+            val body = if (isSimulation) {
+                "Simulasi alarm darurat (kemiringan $tiltLabel, kadar air $moistLabel). Ketuk untuk membuka TERRA."
+            } else {
+                val prefix = if (previousStatus != null) {
+                    "Node-01 berubah dari $previousStatus ke BAHAYA"
+                } else {
+                    "Node-01 dalam kondisi BAHAYA"
+                }
+                "$prefix (kemiringan $tiltLabel, kadar air $moistLabel). Segera jauhi area lereng!"
+            }
+
+            val manager =
+                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            manager?.cancel(WASPADA_NOTIF_ID)
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_BAHAYA_ID)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setPriority(NotificationCompat.PRIORITY_MAX)
+                .setCategory(NotificationCompat.CATEGORY_ALARM)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setColor(Color.parseColor("#E11D48"))
+                .setAutoCancel(isSimulation)
+                .setOngoing(!isSimulation)
+                .setOnlyAlertOnce(silent)
+                .setSilent(silent)
+                .setContentIntent(contentPendingIntent)
+                .addAction(0, "Buka Peringatan", contentPendingIntent)
+
+            if (!silent) {
+                val soundUri =
+                    Uri.parse("android.resource://${context.packageName}/${R.raw.alert_bahaya}")
+                builder
+                    .setVibrate(longArrayOf(0L, 400L, 160L, 400L, 160L, 500L))
+                    .setSound(soundUri)
+            }
+
+            if (attachFullScreenIntent) {
+                val fsIntent = customFullScreenIntent ?: TerraEmergencyActivity.buildIntent(
+                    context = context,
+                    title = if (isSimulation) "Uji Pop-Up BAHAYA" else "Status BAHAYA",
+                    directive = if (isSimulation) {
+                        "Simulasi layar penuh berhasil tampil."
+                    } else {
+                        "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan."
+                    },
+                    tiltLabel = tiltLabel,
+                    moistureLabel = moistLabel,
+                    vibrationLabel = formatVibrationLabel(
+                        payloadBundle.getDouble("vibration_delta", Double.NaN),
+                    ),
+                    metaLabel = "Node-01 · Status BAHAYA · LED Merah",
+                    isSimulation = isSimulation,
+                    payloadBundle = payloadBundle,
+                )
+                val fullScreenPendingIntent = PendingIntent.getActivity(
+                    context,
+                    BAHAYA_NOTIF_ID + 50,
+                    fsIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                builder.setFullScreenIntent(fullScreenPendingIntent, true)
+            }
+
+            val notification = builder.build()
+            if (!silent) {
+                // Ulangi bunyi selama notifikasi ongoing aktif apabila UI layar penuh
+                // tertahan oleh pembatasan OEM/Android.
+                notification.flags = notification.flags or Notification.FLAG_INSISTENT
+            }
+            manager?.notify(BAHAYA_NOTIF_ID, notification)
+        }
+
+        private fun buildOpenTerraIntent(
+            context: Context,
+            payloadBundle: Bundle,
+            isSimulation: Boolean,
+        ): Intent {
+            return Intent(context, MainActivity::class.java).apply {
+                if (isSimulation) {
+                    action = Intent.ACTION_MAIN
+                    addCategory(Intent.CATEGORY_LAUNCHER)
+                } else {
+                    action = ACTION_EMERGENCY_ALARM
+                    putExtra(EXTRA_EMERGENCY_ALARM, true)
+                    putExtra(EXTRA_ALARM_BUNDLE, payloadBundle)
+                }
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP or
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_REORDER_TO_FRONT,
                 )
-                putExtra(EXTRA_EMERGENCY_ALARM, true)
-                putExtra(EXTRA_ALARM_BUNDLE, payloadBundle)
-            }
-
-            val contentPendingIntent = PendingIntent.getActivity(
-                context,
-                notifId,
-                alarmIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-            val fullScreenPendingIntent = PendingIntent.getActivity(
-                context,
-                notifId + 50,
-                alarmIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-            )
-
-            val tiltLabel = payloadBundle.getString("tilt_label") ?: "-"
-            val moistLabel = payloadBundle.getString("moist_label") ?: "-"
-            val prefix = if (previousStatus != null) {
-                "Node-01 berubah dari $previousStatus ke $status"
-            } else {
-                "Node-01 dalam kondisi $status"
-            }
-            val guidance = if (isDanger) {
-                "Segera jauhi area lereng!"
-            } else {
-                "Pantau lereng dan siap evakuasi."
-            }
-            val body = "$prefix (kemiringan $tiltLabel, kelembapan $moistLabel). $guidance"
-            val title = "TERRA · Status $status"
-
-            val manager =
-                context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-            manager?.cancel(supersededId)
-
-            // Suara mentah per status. Pada Android O+ suara diambil dari channel;
-            // setSound tetap dipasang untuk perangkat Android 7 ke bawah.
-            val soundUri = Uri.parse(
-                "android.resource://${context.packageName}/" +
-                    if (isDanger) R.raw.alert_bahaya else R.raw.alert_waspada,
-            )
-
-            val builder = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(title)
-                .setContentText(body)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-                .setPriority(NotificationCompat.PRIORITY_MAX)
-                .setCategory(
-                    if (isDanger) {
-                        NotificationCompat.CATEGORY_ALARM
-                    } else {
-                        NotificationCompat.CATEGORY_STATUS
-                    },
-                )
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .setColor(
-                    if (isDanger) Color.parseColor("#E11D48") else Color.parseColor("#D97706"),
-                )
-                .setAutoCancel(!isDanger)
-                .setOngoing(isDanger)
-                .setOnlyAlertOnce(false)
-                .setContentIntent(contentPendingIntent)
-                .setVibrate(
-                    if (isDanger) longArrayOf(0L, 400L, 160L, 400L, 160L, 500L)
-                    else longArrayOf(0L, 220L, 140L, 220L),
-                )
-                .setSound(soundUri)
-
-            if (isDanger) {
-                builder.setFullScreenIntent(fullScreenPendingIntent, true)
-                builder.addAction(0, "Buka Peringatan", contentPendingIntent)
-            }
-
-            val notification = builder.build()
-            if (isDanger) {
-                // BAHAYA: ulangi bunyi selama notifikasi ongoing masih aktif.
-                notification.flags = notification.flags or Notification.FLAG_INSISTENT
-            }
-            manager?.notify(notifId, notification)
-
-            if (isDanger && launchUi) {
-                acquireBriefWakeLock(context)
-                val canOverlay =
-                    Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                        Settings.canDrawOverlays(context)
-                val powerManager =
-                    context.getSystemService(Context.POWER_SERVICE) as? PowerManager
-                val keyguardManager =
-                    context.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
-                val screenInteractive = powerManager?.isInteractive ?: true
-                val isLocked = keyguardManager?.isKeyguardLocked ?: false
-
-                // Saat pengguna memakai app lain, tampilkan kartu darurat di atas layar aktif.
-                if (canOverlay && screenInteractive && !isLocked) {
-                    val vibration = payloadBundle.getDouble("vibration_delta", Double.NaN)
-                    val vibLabel = formatVibration(vibration)
-                    val metaLabel = if (previousStatus != null) {
-                        "Node-01 · $previousStatus -> BAHAYA · LED Merah"
-                    } else {
-                        "Node-01 · Status BAHAYA · LED Merah"
-                    }
-                    val shown = TerraEmergencyOverlay.show(
-                        context = context,
-                        title = "Status BAHAYA",
-                        directive = "Segera jauhi area lereng dan pastikan warga menjauh dari zona rawan.",
-                        tiltLabel = payloadBundle.getString("tilt_label") ?: "-",
-                        moistureLabel = payloadBundle.getString("moist_label") ?: "-",
-                        vibrationLabel = vibLabel,
-                        metaLabel = metaLabel,
-                        isSimulation = false,
-                        openTerraIntent = alarmIntent,
-                    )
-                    if (!shown) {
-                        runCatching { context.startActivity(alarmIntent) }
-                            .onFailure { err -> Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}") }
-                    }
-                } else if (!screenInteractive || isLocked) {
-                    TerraEmergencyOverlay.dismiss(context)
-                    runCatching { context.startActivity(alarmIntent) }
-                        .onFailure { err -> Log.w(TAG, "Tidak bisa langsung launch MainActivity dari latar: ${err.message}") }
-                }
             }
         }
 
@@ -707,7 +1214,7 @@ class TerraMonitorService : Service() {
                     PowerManager.PARTIAL_WAKE_LOCK,
                     "terra:EmergencyCpuWakeLock",
                 )
-                cpuLock.acquire(3000L)
+                cpuLock.acquire(4000L)
             }
             if (!powerManager.isInteractive) {
                 runCatching {
@@ -716,7 +1223,7 @@ class TerraMonitorService : Service() {
                         PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ACQUIRE_CAUSES_WAKEUP,
                         "terra:EmergencyScreenWakeLock",
                     )
-                    screenLock.acquire(3000L)
+                    screenLock.acquire(4000L)
                 }
             }
         }

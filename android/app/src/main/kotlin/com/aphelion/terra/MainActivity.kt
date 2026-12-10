@@ -1,8 +1,10 @@
 package com.aphelion.terra
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.app.NotificationManager
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -12,6 +14,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.PowerManager
+import android.os.Process
 import android.provider.Settings
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
@@ -49,6 +52,7 @@ class MainActivity : FlutterActivity() {
         // Flutter menangani notifikasi status saat aplikasi kembali ke depan.
         TerraMonitorService.cancelStatusAlerts(this)
         TerraEmergencyOverlay.dismiss(this)
+        TerraEmergencyActivity.finishIfShowing()
     }
 
     override fun onPause() {
@@ -116,18 +120,38 @@ class MainActivity : FlutterActivity() {
                     result.success(openNotificationSettings())
                 }
 
+                "openMiuiAutostartSettings" -> {
+                    result.success(openMiuiAutostartSettings())
+                }
+
+                "openMiuiPopupPermissionSettings" -> {
+                    result.success(openMiuiPopupPermissionSettings())
+                }
+
+                "setMiuiPermissionConfirmed" -> {
+                    val key = call.argument<String>("key")
+                    val confirmed = call.argument<Boolean>("confirmed") ?: false
+                    when (key) {
+                        "autostart" -> TerraMonitorService.setMiuiAutostartConfirmed(this, confirmed)
+                        "popup" -> TerraMonitorService.setMiuiPopupConfirmed(this, confirmed)
+                    }
+                    result.success(true)
+                }
+
+                "acknowledgeActiveDanger" -> {
+                    TerraMonitorService.acknowledgeActiveDanger(applicationContext)
+                    result.success(true)
+                }
+
                 "scheduleTestOverlayAlarm" -> {
                     val delaySeconds = (call.argument<Int>("delaySeconds") ?: 5).coerceIn(1, 30)
-                    if (!TerraEmergencyOverlay.canDrawOverlays(this)) {
-                        result.success(false)
-                    } else {
-                        TerraEmergencyOverlay.scheduleSimulation(applicationContext, delaySeconds)
-                        result.success(true)
-                    }
+                    TerraMonitorService.scheduleTestEmergencyAlarm(applicationContext, delaySeconds)
+                    result.success(true)
                 }
 
                 "dismissEmergencyOverlay" -> {
                     TerraEmergencyOverlay.dismiss(this)
+                    TerraEmergencyActivity.finishIfShowing()
                     result.success(true)
                 }
 
@@ -310,8 +334,13 @@ class MainActivity : FlutterActivity() {
         }
 
         applyEmergencyLockScreenFlags(true)
-        pendingEmergencyAlarm = payload
-        monitorChannel?.invokeMethod("onEmergencyAlarm", payload)
+        val channel = monitorChannel
+        if (channel != null) {
+            pendingEmergencyAlarm = null
+            channel.invokeMethod("onEmergencyAlarm", payload)
+        } else {
+            pendingEmergencyAlarm = payload
+        }
     }
 
     private fun applyEmergencyLockScreenFlags(enable: Boolean) {
@@ -363,6 +392,31 @@ class MainActivity : FlutterActivity() {
             true
         }
 
+        val miuiDevice = isMiuiDevice()
+        val autoStartOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_AUTO_START) else null
+        val bgStartOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_BACKGROUND_START_ACTIVITY) else null
+        val lockScreenOp = if (miuiDevice) checkMiuiAppOp(MIUI_OP_SHOW_WHEN_LOCKED) else null
+
+        val miuiAutostartAutoDetected = autoStartOp != null
+        val miuiAutostartGranted = if (!miuiDevice) {
+            true
+        } else {
+            autoStartOp ?: TerraMonitorService.isMiuiAutostartConfirmed(this)
+        }
+
+        val miuiPopupAutoDetected = bgStartOp != null || lockScreenOp != null
+        val miuiPopupPermissionGranted = if (!miuiDevice) {
+            true
+        } else if (bgStartOp != null && lockScreenOp != null) {
+            bgStartOp && lockScreenOp
+        } else if (bgStartOp != null) {
+            bgStartOp
+        } else if (lockScreenOp != null) {
+            lockScreenOp
+        } else {
+            TerraMonitorService.isMiuiPopupConfirmed(this)
+        }
+
         return mapOf(
             "isSupported" to true,
             "isRunning" to TerraMonitorService.isRunning,
@@ -372,7 +426,99 @@ class MainActivity : FlutterActivity() {
             "fullScreenIntentEnabled" to fullScreenIntentEnabled,
             "ignoringBatteryOptimizations" to ignoringBattery,
             "androidSdkInt" to Build.VERSION.SDK_INT,
+            "isMiuiDevice" to miuiDevice,
+            "miuiAutostartGranted" to miuiAutostartGranted,
+            "miuiPopupPermissionGranted" to miuiPopupPermissionGranted,
+            "miuiAutostartAutoDetected" to miuiAutostartAutoDetected,
+            "miuiPopupAutoDetected" to miuiPopupAutoDetected,
         )
+    }
+
+    /**
+     * Memeriksa AppOps khusus Xiaomi/MIUI/HyperOS untuk paket aplikasi ini sendiri:
+     * - 10008: Mulai Otomatis (OP_AUTO_START)
+     * - 10020: Tampilkan di Layar kunci (OP_SHOW_WHEN_LOCKED)
+     * - 10021: Tampilkan jendela pop-up di latar belakang (OP_BACKGROUND_START_ACTIVITY)
+     *
+     * Mengembalikan `true` jika MODE_ALLOWED, `false` jika MODE_IGNORED/ERRORED,
+     * atau `null` bila ROM tidak mengekspos op tersebut (fallback konfirmasi manual).
+     */
+    private fun checkMiuiAppOp(opCode: Int): Boolean? {
+        return runCatching {
+            val ops = getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return null
+            val method = AppOpsManager::class.java.getMethod(
+                "checkOpNoThrow",
+                Int::class.javaPrimitiveType,
+                Int::class.javaPrimitiveType,
+                String::class.java,
+            )
+            val mode = method.invoke(ops, opCode, Process.myUid(), packageName) as? Int ?: return null
+            when (mode) {
+                AppOpsManager.MODE_ALLOWED -> true
+                AppOpsManager.MODE_IGNORED, AppOpsManager.MODE_ERRORED -> false
+                else -> null
+            }
+        }.getOrNull()
+    }
+
+    private fun isMiuiDevice(): Boolean {
+        val brand = Build.BRAND?.lowercase().orEmpty()
+        val manufacturer = Build.MANUFACTURER?.lowercase().orEmpty()
+        if (brand in MIUI_BRANDS || manufacturer in MIUI_BRANDS) {
+            return true
+        }
+        return runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    "com.miui.securitycenter",
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo("com.miui.securitycenter", 0)
+            }
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun openMiuiAutostartSettings(): Boolean {
+        val candidates = listOf(
+            Intent().setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.autostart.AutoStartManagementActivity",
+                ),
+            ),
+            Intent("miui.intent.action.OP_AUTO_START").addCategory(Intent.CATEGORY_DEFAULT),
+        )
+        for (candidate in candidates) {
+            candidate.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            if (startIntentSafely(candidate)) {
+                return true
+            }
+        }
+        return openAppDetailsSettings()
+    }
+
+    private fun openMiuiPopupPermissionSettings(): Boolean {
+        val permEditor = Intent("miui.intent.action.APP_PERM_EDITOR").apply {
+            putExtra("extra_pkgname", packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (startIntentSafely(permEditor)) {
+            return true
+        }
+        val legacyEditor = Intent().apply {
+            setComponent(
+                ComponentName(
+                    "com.miui.securitycenter",
+                    "com.miui.permcenter.permissions.PermissionsEditorActivity",
+                ),
+            )
+            putExtra("extra_pkgname", packageName)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return startIntentSafely(legacyEditor) || openAppDetailsSettings()
     }
 
     private fun openOverlaySettings(): Boolean {
@@ -459,6 +605,10 @@ class MainActivity : FlutterActivity() {
         bundle.getString("soil_zone")?.let { map["soil_zone"] = it }
         if (bundle.containsKey("vibration_delta")) {
             map["vibration_delta"] = bundle.getDouble("vibration_delta")
+        }
+        if (bundle.containsKey("air_temp")) map["air_temp"] = bundle.getDouble("air_temp")
+        if (bundle.containsKey("air_humidity")) {
+            map["air_humidity"] = bundle.getDouble("air_humidity")
         }
         if (bundle.containsKey("led_blue")) map["led_blue"] = bundle.getInt("led_blue")
         if (bundle.containsKey("led_yellow")) map["led_yellow"] = bundle.getInt("led_yellow")
@@ -646,5 +796,9 @@ class MainActivity : FlutterActivity() {
         private const val LOCATION_CHANNEL_NAME = "com.aphelion.terra/device_location"
         private const val REQ_COARSE_LOCATION = 4102
         private const val LOCATION_TIMEOUT_MS = 4000L
+        private const val MIUI_OP_AUTO_START = 10008
+        private const val MIUI_OP_SHOW_WHEN_LOCKED = 10020
+        private const val MIUI_OP_BACKGROUND_START_ACTIVITY = 10021
+        private val MIUI_BRANDS = setOf("xiaomi", "redmi", "poco", "blackshark")
     }
 }
