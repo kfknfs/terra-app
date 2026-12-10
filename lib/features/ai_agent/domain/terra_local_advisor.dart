@@ -1,5 +1,6 @@
 import '../../../core/config/threshold_config.dart';
 import '../../../core/utils/number_format.dart';
+import '../../about/domain/terra_project_info.dart';
 import '../../dashboard/domain/realtime_telemetry.dart';
 import '../../dashboard/domain/terra_status.dart';
 import 'geo_actions.dart';
@@ -133,6 +134,17 @@ abstract final class TerraLocalAdvisor {
         text: '$summary\n\nKetuk tombol di bawah agar Geo mengarahkanmu '
             'berurutan langsung di layar.',
         actions: actions,
+      );
+    }
+
+    if (_asksActiveUser(lower)) {
+      return TerraLocalReply(text: _buildActiveUserReply(context));
+    }
+
+    if (_asksTeamOrMember(lower)) {
+      return TerraLocalReply(
+        text: _buildTeamOrMemberReply(lower),
+        actions: [GeoAction.forTarget(GeoTargetId.aboutTeamInfo)],
       );
     }
 
@@ -276,6 +288,12 @@ abstract final class TerraLocalAdvisor {
     if (_isPureGreeting(lower)) {
       return _buildGreeting(context);
     }
+    if (_asksActiveUser(lower)) {
+      return _buildActiveUserReply(context);
+    }
+    if (_asksTeamOrMember(lower)) {
+      return _buildTeamOrMemberReply(lower);
+    }
     if (lower.contains('apa itu terra')) {
       return 'TERRA (Tracking Earth Risk & Real-time Alert) adalah sistem '
           'pemantauan lereng longsor berbasis IoT (ESP32, ADXL345, Soil Moisture, '
@@ -306,6 +324,65 @@ abstract final class TerraLocalAdvisor {
     }
     const thanks = {'terima kasih', 'terimakasih', 'makasih', 'thanks'};
     return thanks.contains(cleaned);
+  }
+
+  static bool _asksActiveUser(String lower) {
+    return lower.contains('aku siapa') ||
+        lower.contains('siapa aku') ||
+        lower.contains('saya siapa') ||
+        lower.contains('siapa saya') ||
+        lower.contains('akun saya') ||
+        lower.contains('profil saya') ||
+        lower.contains('email saya');
+  }
+
+  static bool _asksTeamOrMember(String lower) {
+    if (TerraProjectInfo.findMemberInText(lower) != null) {
+      return true;
+    }
+    return lower.contains('siapa yang buat') ||
+        lower.contains('siapa pembuat') ||
+        lower.contains('dibuat oleh') ||
+        lower.contains('tim pengembang') ||
+        lower.contains('anggota') ||
+        lower.contains('kelompok') ||
+        lower.contains('aphelion') ||
+        lower.contains('dosen') ||
+        lower.contains('liliek');
+  }
+
+  static String _buildActiveUserReply(TerraSensorContext context) {
+    if (!context.hasActiveUser) {
+      return 'Kamu sedang menggunakan aplikasi TERRA. Detail nama atau email akun '
+          'belum terbaca saat ini.';
+    }
+    final name = context.activeUserName?.trim() ?? '';
+    final email = context.activeUserEmail?.trim() ?? '';
+    final matched =
+        TerraProjectInfo.findMemberInText(name) ??
+        TerraProjectInfo.findMemberInText(email);
+    final identity = name.isNotEmpty ? name : email;
+    final emailSuffix = email.isNotEmpty && email != identity ? ' ($email)' : '';
+    final roleLine = matched != null
+        ? '\n\nKamu juga tercatat sebagai anggota ${TerraProjectInfo.groupName} '
+            '${TerraProjectInfo.className} dengan peran **${matched.role}**.'
+        : '';
+    return 'Kamu sedang login ke TERRA sebagai **$identity**$emailSuffix.$roleLine';
+  }
+
+  static String _buildTeamOrMemberReply(String lower) {
+    final member = TerraProjectInfo.findMemberInText(lower);
+    if (member != null) {
+      return '**${member.name}** adalah anggota **${TerraProjectInfo.groupName}** '
+          'kelas ${TerraProjectInfo.className} (${TerraProjectInfo.programStudy}, '
+          '${TerraProjectInfo.institution}) dengan peran **${member.role}** '
+          'dalam pengembangan sistem TERRA.';
+    }
+    return 'Aplikasi dan sistem IoT TERRA dikembangkan oleh '
+        '**${TerraProjectInfo.groupName}** kelas ${TerraProjectInfo.className}, '
+        '${TerraProjectInfo.programStudy} ${TerraProjectInfo.institution} '
+        '(Dosen pengampu: ${TerraProjectInfo.lecturer}):\n\n'
+        '${TerraProjectInfo.formattedTeamList()}';
   }
 
   static bool _asksHistory(String lower) {

@@ -685,7 +685,11 @@ class _AiAgentScreenState extends ConsumerState<AiAgentScreen> {
     if (overrideText == null) {
       _clearDraft();
     }
-    unawaited(ref.read(aiAgentControllerProvider.notifier).sendMessage(text));
+    unawaited(
+      ref
+          .read(aiAgentControllerProvider.notifier)
+          .sendMessage(text, user: widget.user),
+    );
   }
 
   @override

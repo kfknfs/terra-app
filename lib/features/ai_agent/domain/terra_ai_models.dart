@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../../core/config/threshold_config.dart';
 import '../../../core/utils/number_format.dart';
+import '../../about/domain/terra_project_info.dart';
 import '../../dashboard/domain/dashboard_condition.dart';
 import '../../dashboard/domain/dashboard_view_state.dart';
 import '../../dashboard/domain/realtime_telemetry.dart';
@@ -119,7 +120,7 @@ class TerraTrendAnalysis {
   }
 }
 
-/// Ringkasan konteks sensor real-time & riwayat 24 jam untuk analisis AI.
+/// Ringkasan konteks sensor real-time, riwayat 24 jam, dan akun aktif untuk AI.
 @immutable
 class TerraSensorContext {
   const TerraSensorContext({
@@ -130,15 +131,22 @@ class TerraSensorContext {
     this.history = const [],
     this.trend = const [],
     this.weather,
+    this.activeUserName,
+    this.activeUserEmail,
+    this.includeSensorContext = true,
   });
 
-  const TerraSensorContext.empty({this.serverNow})
-    : condition = DashboardCondition.menungguData,
-      telemetry = null,
-      dataAge = null,
-      history = const [],
-      trend = const [],
-      weather = null;
+  const TerraSensorContext.empty({
+    this.serverNow,
+    this.activeUserName,
+    this.activeUserEmail,
+  }) : condition = DashboardCondition.menungguData,
+       telemetry = null,
+       dataAge = null,
+       history = const [],
+       trend = const [],
+       weather = null,
+       includeSensorContext = false;
 
   final DashboardCondition condition;
   final RealtimeTelemetry? telemetry;
@@ -147,10 +155,22 @@ class TerraSensorContext {
   final List<HistoryEntry> history;
   final List<TrendPoint> trend;
   final TerraWeatherForecast? weather;
+  final String? activeUserName;
+  final String? activeUserEmail;
+  final bool includeSensorContext;
 
   TerraTrendAnalysis analyzeTrend() => TerraTrendAnalysis.fromPoints(trend);
 
-  TerraSensorContext copyWith({TerraWeatherForecast? weather}) {
+  bool get hasActiveUser =>
+      (activeUserName != null && activeUserName!.trim().isNotEmpty) ||
+      (activeUserEmail != null && activeUserEmail!.trim().isNotEmpty);
+
+  TerraSensorContext copyWith({
+    TerraWeatherForecast? weather,
+    String? activeUserName,
+    String? activeUserEmail,
+    bool? includeSensorContext,
+  }) {
     return TerraSensorContext(
       condition: condition,
       telemetry: telemetry,
@@ -159,7 +179,36 @@ class TerraSensorContext {
       history: history,
       trend: trend,
       weather: weather ?? this.weather,
+      activeUserName: activeUserName ?? this.activeUserName,
+      activeUserEmail: activeUserEmail ?? this.activeUserEmail,
+      includeSensorContext: includeSensorContext ?? this.includeSensorContext,
     );
+  }
+
+  /// Ringkasan akun yang sedang login di aplikasi TERRA.
+  String toUserContext() {
+    if (!hasActiveUser) {
+      return '';
+    }
+    final name = activeUserName?.trim() ?? '';
+    final email = activeUserEmail?.trim() ?? '';
+    final matched =
+        TerraProjectInfo.findMemberInText(name) ??
+        TerraProjectInfo.findMemberInText(email);
+    final buffer = StringBuffer();
+    if (name.isNotEmpty) {
+      buffer.writeln('Nama akun: $name');
+    }
+    if (email.isNotEmpty) {
+      buffer.writeln('Email: $email');
+    }
+    if (matched != null) {
+      buffer.writeln(
+        'Identitas di tim pengembang: ${matched.name} (${matched.role}, '
+        '${TerraProjectInfo.groupName} ${TerraProjectInfo.className})',
+      );
+    }
+    return buffer.toString().trim();
   }
 
   bool get hasLiveTelemetry => condition.isLive && telemetry != null;

@@ -23,6 +23,7 @@ import '../../notifications/providers/warning_sound_provider.dart';
 import '../../updater/presentation/app_update_dialog.dart';
 import '../../updater/providers/app_update_providers.dart';
 import '../domain/app_changelog.dart';
+import '../domain/terra_project_info.dart';
 
 /// Indeks sub-tab aktif pada halaman Tentang:
 /// 0 = Pengaturan, 1 = Alarm & Izin, 2 = Informasi.
@@ -2011,14 +2012,7 @@ class _ReferenceSheetBody extends StatelessWidget {
 class _TeamSheetBody extends StatelessWidget {
   const _TeamSheetBody();
 
-  static const _members = [
-    (name: 'Jizdan Yuflikh R.', role: 'Ketua / Firmware'),
-    (name: 'Haqqi Raya S.', role: 'Hardware / Liaison'),
-    (name: 'Kafka Nafisa', role: 'Flutter Mobile / Liaison'),
-    (name: 'Anisa Aulia', role: 'Geoteknik / QA'),
-    (name: 'Nazriel Farras K.P.S', role: 'Mekanikal / Media'),
-    (name: 'Raffael Deannova I.F', role: 'QoS / ML'),
-  ];
+  static const _members = TerraProjectInfo.teamMembers;
 
   @override
   Widget build(BuildContext context) {

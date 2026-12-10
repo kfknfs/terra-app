@@ -60,7 +60,7 @@ class GeminiTerraAiGateway implements TerraAiGateway {
     required List<AiChatMessage> recentMessages,
   }) async {
     final trimmed = question.trim();
-    if (!isTopicRelevantToTerra(trimmed) || !isCloudConfigured) {
+    if (trimmed.isEmpty || !isCloudConfigured) {
       return _localReply(trimmed, context);
     }
 
@@ -148,9 +148,30 @@ class GeminiTerraAiGateway implements TerraAiGateway {
     required TerraSensorContext context,
     required List<AiChatMessage> recentMessages,
   }) {
-    final historyWindow = recentMessages.length <= 6
+    final historyWindow = recentMessages.length <= 10
         ? recentMessages
-        : recentMessages.sublist(recentMessages.length - 6);
+        : recentMessages.sublist(recentMessages.length - 10);
+
+    final userPrompt = StringBuffer();
+    final userContext = context.toUserContext();
+    if (userContext.isNotEmpty) {
+      userPrompt
+        ..writeln('[PENGGUNA AKTIF]')
+        ..writeln(userContext)
+        ..writeln();
+    }
+    if (context.includeSensorContext) {
+      userPrompt
+        ..writeln(
+          '[REFERENSI SENSOR TERRA - gunakan HANYA jika relevan dengan '
+          'pertanyaan atau saat status live WASPADA/BAHAYA]',
+        )
+        ..writeln(context.toPromptContext())
+        ..writeln();
+    }
+    userPrompt
+      ..writeln('[PERTANYAAN PENGGUNA]')
+      ..write(question);
 
     final contents = <Map<String, Object?>>[
       for (final msg in historyWindow)
@@ -164,13 +185,7 @@ class GeminiTerraAiGateway implements TerraAiGateway {
       <String, Object?>{
         'role': 'user',
         'parts': <Map<String, String>>[
-          <String, String>{
-            'text':
-                '[KONTEKS SENSOR TERRA TERKINI]\n'
-                '${context.toPromptContext()}\n\n'
-                '[PERTANYAAN PENGGUNA]\n'
-                '$question',
-          },
+          <String, String>{'text': userPrompt.toString()},
         ],
       },
     ];

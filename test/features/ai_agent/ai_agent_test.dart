@@ -62,6 +62,9 @@ void main() {
     expect(isTopicRelevantToTerra('Ringkas riwayat 24 jam'), isTrue);
     expect(isTopicRelevantToTerra('Langkah mitigasi evakuasi longsor'), isTrue);
     expect(isTopicRelevantToTerra('Halo'), isTrue);
+    expect(isTopicRelevantToTerra('aku siapa'), isTrue);
+    expect(isTopicRelevantToTerra('siapa yang buat aplikasi ini?'), isTrue);
+    expect(isTopicRelevantToTerra('siapa itu jizdan?'), isTrue);
 
     expect(isTopicRelevantToTerra('Buatkan resep nasi goreng'), isFalse);
     expect(isTopicRelevantToTerra('Siapa juara liga inggris malam ini?'), isFalse);
@@ -197,6 +200,91 @@ void main() {
     expect(guideReply.actions.length, greaterThanOrEqualTo(2));
   });
 
+  test('GeminiTerraAiGateway meneruskan follow-up, profil akun aktif, dan pertanyaan tim tanpa blokir keyword lokal', () async {
+    final now = dashboardTestNow;
+    final contextWithUser = TerraSensorContext(
+      condition: DashboardCondition.dataUsang,
+      telemetry: telemetryFor(TerraStatus.aman, at: now),
+      dataAge: const Duration(hours: 1),
+      serverNow: now,
+      activeUserName: 'JIZDAN YUFLIKH RACHMAT [IK]',
+      activeUserEmail: 'jizdan.33425112@mhs.polines.ac.id',
+    );
+
+    final capturedPrompts = <String>[];
+    final gateway = GeminiTerraAiGateway(
+      apiKey: 'test-key-123',
+      postOverride: (uri, headers, body) async {
+        final decoded = jsonDecode(body) as Map<String, Object?>;
+        final contents = decoded['contents'] as List<Object?>;
+        final last = contents.last as Map<String, Object?>;
+        final parts = last['parts'] as List<Object?>;
+        capturedPrompts.add((parts.first as Map<String, Object?>)['text'] as String);
+        return (
+          statusCode: 200,
+          body: jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {'text': 'Balasan Gemini untuk konteks penuh.'},
+                  ],
+                },
+              },
+            ],
+          }),
+        );
+      },
+    );
+
+    final followUpReply = await gateway.ask(
+      question: 'siapa saja terangkan',
+      context: contextWithUser,
+      recentMessages: [
+        AiChatMessage(
+          id: 'u1',
+          role: AiMessageRole.user,
+          text: 'siapa yang buat aplikasi ini?',
+          timestamp: now,
+        ),
+        AiChatMessage(
+          id: 'a1',
+          role: AiMessageRole.assistant,
+          text: 'TERRA dibuat oleh Kelompok Aphelion IK-2B Polines.',
+          timestamp: now,
+          source: AiReplySource.gemini,
+        ),
+      ],
+    );
+    expect(followUpReply.source, AiReplySource.gemini);
+    expect(capturedPrompts.single, contains('[PENGGUNA AKTIF]'));
+    expect(capturedPrompts.single, contains('JIZDAN YUFLIKH RACHMAT [IK]'));
+    expect(capturedPrompts.single, contains('Ketua / Firmware'));
+    expect(capturedPrompts.single, contains('siapa saja terangkan'));
+
+    final whoAmIReply = TerraLocalAdvisor.respondRich(
+      question: 'aku siapa',
+      context: contextWithUser,
+    );
+    expect(whoAmIReply.text, contains('JIZDAN YUFLIKH RACHMAT [IK]'));
+    expect(whoAmIReply.text, contains('Ketua / Firmware'));
+
+    final jizdanReply = TerraLocalAdvisor.respondRich(
+      question: 'siapa itu jizdan?',
+      context: contextWithUser,
+    );
+    expect(jizdanReply.text, contains('Jizdan Yuflikh R.'));
+    expect(jizdanReply.text, contains('Kelompok Aphelion'));
+    expect(jizdanReply.actions, isNotEmpty);
+
+    final teamReply = TerraLocalAdvisor.respondRich(
+      question: 'siapa yang buat aplikasi ini?',
+      context: contextWithUser,
+    );
+    expect(teamReply.text, contains('Kafka Nafisa'));
+    expect(teamReply.text, contains('Liliek Triyono'));
+  });
+
   test('GeoMascotAvatar memetakan 4 ekspresi aset sesuai kondisi dan fault', () {
     expect(GeoMascotAvatar.assetFor(DashboardCondition.aman), 'assets/images/geo_aman.png');
     expect(GeoMascotAvatar.assetFor(DashboardCondition.waspada), 'assets/images/geo_waspada.png');
@@ -328,6 +416,11 @@ void main() {
 
     expect(scriptedGateway.capturedContexts, hasLength(2));
     expect(scriptedGateway.capturedContexts.last.telemetry, isNull);
+    expect(scriptedGateway.capturedContexts.last.includeSensorContext, isFalse);
+    expect(
+      scriptedGateway.capturedContexts.last.activeUserName,
+      MockAuthRepository.mockUser.namaTampilan,
+    );
     expect(tester.takeException(), isNull);
 
     await tester.pumpWidget(

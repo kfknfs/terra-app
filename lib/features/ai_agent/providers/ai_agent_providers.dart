@@ -3,6 +3,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../auth/domain/app_user.dart';
+import '../../auth/providers/auth_providers.dart';
 import '../../dashboard/providers/dashboard_providers.dart';
 import '../../history/providers/history_providers.dart';
 import '../data/gemini_terra_ai_gateway.dart';
@@ -89,6 +91,7 @@ final aiAgentControllerProvider =
 class AiAgentController extends Notifier<AiAgentState> {
   bool _disposed = false;
   int _seq = 0;
+  AppUser? _lastUser;
 
   @override
   AiAgentState build() {
@@ -140,24 +143,40 @@ class AiAgentController extends Notifier<AiAgentState> {
     if (question == null || question.trim().isEmpty || state.isLoading) {
       return;
     }
-    await _dispatchQuestion(question, appendUserBubble: false);
+    await _dispatchQuestion(
+      question,
+      appendUserBubble: false,
+      user: _lastUser,
+    );
   }
 
-  Future<void> sendMessage(String rawText) async {
+  Future<void> sendMessage(String rawText, {AppUser? user}) async {
     final question = rawText.trim();
     if (question.isEmpty || state.isLoading) {
       return;
     }
-    await _dispatchQuestion(question, appendUserBubble: true);
+    if (user != null) {
+      _lastUser = user;
+    }
+    await _dispatchQuestion(
+      question,
+      appendUserBubble: true,
+      user: user ?? _lastUser,
+    );
   }
 
   Future<void> _dispatchQuestion(
     String question, {
     required bool appendUserBubble,
+    AppUser? user,
   }) async {
     final gateway = ref.read(terraAiGatewayProvider);
     final clock = ref.read(clockProvider);
     final now = clock();
+
+    final resolvedUser = user ?? ref.read(authStateProvider).asData?.value;
+    final activeUserName = resolvedUser?.namaTampilan;
+    final activeUserEmail = resolvedUser?.email;
 
     final dashboardState = ref.read(dashboardViewModelProvider);
     final historyList =
@@ -171,8 +190,14 @@ class AiAgentController extends Notifier<AiAgentState> {
             serverNow: dashboardState.serverNow,
             history: historyList,
             trend: dashboardState.trend,
+            activeUserName: activeUserName,
+            activeUserEmail: activeUserEmail,
           )
-        : TerraSensorContext.empty(serverNow: dashboardState.serverNow);
+        : TerraSensorContext.empty(
+            serverNow: dashboardState.serverNow,
+            activeUserName: activeUserName,
+            activeUserEmail: activeUserEmail,
+          );
 
     final priorMessages = state.messages;
     final nextMessages = appendUserBubble

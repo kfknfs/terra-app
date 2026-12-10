@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.7.3';
-  static const int buildNumber = 12;
+  static const String versionName = '1.7.4';
+  static const int buildNumber = 13;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,17 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.7.4',
+    buildNumber: 13,
+    dateLabel: '11 Des 2026',
+    title: 'Asisten AI Geo Kontekstual, Kenal Akun & Tim Aphelion',
+    changes: [
+      'Menghapus blokir kata kunci lokal saat Gemini AI aktif sehingga pertanyaan lanjutan (follow-up) dan percakapan natural langsung diproses penuh oleh Gemini.',
+      'Menyuntikkan identitas akun aktif yang sedang login serta profil lengkap 6 anggota Kelompok Aphelion IK-2B Polines, dosen pengampu, dan referensi jurnal ke konteks Geo.',
+      'Mencegah Geo menyelipkan peringatan DATA USANG atau laporan sensor secara tidak relevan saat pengguna menanyakan akun, tim pengembang, atau panduan fitur.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.7.3',
     buildNumber: 12,
