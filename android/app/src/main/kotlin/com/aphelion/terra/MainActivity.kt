@@ -633,11 +633,11 @@ class MainActivity : FlutterActivity() {
                 packageManager.getPackageInfo(packageName, 0)
             }
             mapOf(
-                "versionName" to (info.versionName ?: "1.3.0"),
+                "versionName" to (info.versionName ?: "1.6.0"),
                 "buildNumber" to PackageInfoCompat.getLongVersionCode(info).toInt(),
             )
         }.getOrElse {
-            mapOf("versionName" to "1.3.0", "buildNumber" to 5)
+            mapOf("versionName" to "1.6.0", "buildNumber" to 8)
         }
     }
 

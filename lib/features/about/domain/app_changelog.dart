@@ -2,8 +2,8 @@ import 'package:flutter/foundation.dart';
 
 /// Identitas versi dan build aplikasi TERRA yang terpasang saat ini.
 abstract final class AppVersionMeta {
-  static const String versionName = '1.3.0';
-  static const int buildNumber = 5;
+  static const String versionName = '1.6.0';
+  static const int buildNumber = 8;
   static const String displayVersion = 'v$versionName';
 }
 
@@ -26,6 +26,40 @@ class ChangelogRelease {
 }
 
 const List<ChangelogRelease> terraChangelogReleases = [
+  ChangelogRelease(
+    version: 'v1.6.0',
+    buildNumber: 8,
+    dateLabel: '10 Des 2026',
+    title: 'Beranda 2-Kolom + DHT22, Tentang 3-Tab & Alarm Layar Penuh Native',
+    changes: [
+      'Activity darurat layar penuh native TerraEmergencyActivity + overlay full-screen dengan sirene tunggal dan getar kontinu.',
+      'Deteksi otomatis izin Xiaomi/MIUI (Mulai Otomatis, Pop-Up Latar, Layar Kunci) dengan centang per-izin dan auto-hide kartu.',
+      'Simulasi Tes Pop-Up Latar (5 dtk) berbasis AlarmManager yang tetap berjalan saat aplikasi ditutup dari Recent Apps.',
+      'Revisi Beranda klinometer 2-kolom dengan kartu udara DHT22 terpadu, label Kadar Air, serta halaman Tentang 3 sub-tab ringkas.',
+    ],
+  ),
+  ChangelogRelease(
+    version: 'v1.5.0',
+    buildNumber: 7,
+    dateLabel: '10 Des 2026',
+    title: 'Maskot Geo Melayang Hidup, Anotasi Coretan & Prakiraan Hujan',
+    changes: [
+      'Maskot AI Geo melayang tanpa bingkai dengan 4 animasi WebP transparan reaktif status lereng dan koreografi chat 4-beat.',
+      'Panduan anotasi coretan tangan interaktif (kotak, lingkaran, panah) untuk menyorot fitur Beranda, Riwayat, dan Tentang.',
+      'Integrasi prakiraan hujan real-time Open-Meteo berbasis lokasi perkiraan pengguna langsung di Asisten Geo.',
+    ],
+  ),
+  ChangelogRelease(
+    version: 'v1.4.0',
+    buildNumber: 6,
+    dateLabel: '9 Des 2026',
+    title: 'Tema Hybrid, Klinometer Penampang Tanah & Suara Peringatan',
+    changes: [
+      'Tema Hybrid Navy/Slate & Biru dengan klinometer penampang tanah dan panduan izin pop-up overlay latar.',
+      'Channel suara notifikasi terpisah WASPADA dan BAHAYA dengan toggle Suara Peringatan in-app.',
+      'Pemulihan visual desain awal Login, Riwayat, Asisten AI, dan pembaruan peran tim pengembang.',
+    ],
+  ),
   ChangelogRelease(
     version: 'v1.3.0',
     buildNumber: 5,
