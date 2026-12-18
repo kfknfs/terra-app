@@ -29,7 +29,9 @@
   <a href="https://www.figma.com/design/KNT6Fqa95sPCVkk8TjrYeI/APHELION-%E2%80%94-Flutter-UI--LEWS-Dashboard-?node-id=0-1&t=OntekiVigaBswWPx-1">
     <img src="https://img.shields.io/badge/UI_System-Figma-A259FF?style=for-the-badge&logo=figma&logoColor=white" alt="Figma UI Design" />
   </a>
-  <img src="https://img.shields.io/badge/Course-IoT_IK--2B_POLINES-334155?style=for-the-badge" alt="IoT IK-2B POLINES" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/License-MIT-334155?style=for-the-badge" alt="MIT License" />
+  </a>
 </p>
 
 <p>
@@ -203,6 +205,7 @@ terra-app/
 ├── test/                                # 32 unit & widget test suites (261 tests total)
 ├── tool/ui_preview_test.dart            # Automated 360dp @2x multi-state golden screenshot renderer
 ├── DESIGN.md                            # Full design token and WCAG AA contrast specification
+├── LICENSE                              # MIT License
 └── pubspec.yaml                         # Package manifest (v1.7.4+13)
 ```
 
@@ -311,3 +314,4 @@ Developed by **Kelompok Aphelion**, Class **IK-2B**, D3 Teknik Informatika, Juru
 - **Live Project Timeline Portal**: [unnamedpeople-chin.github.io/aphelion-iot-hub](https://unnamedpeople-chin.github.io/aphelion-iot-hub/)
 - **Figma UI Design System**: [APHELION Flutter UI (LEWS Dashboard)](https://www.figma.com/design/KNT6Fqa95sPCVkk8TjrYeI/APHELION-%E2%80%94-Flutter-UI--LEWS-Dashboard-?node-id=0-1&t=OntekiVigaBswWPx-1)
 - **Local Specifications**: [`DESIGN.md`](DESIGN.md) &bull; [`docs/tech-spec.md`](docs/tech-spec.md) &bull; [`docs/rtdb_seed.json`](docs/rtdb_seed.json)
+- **License**: Released under the [MIT License](LICENSE).
